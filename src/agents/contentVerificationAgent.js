@@ -13,6 +13,7 @@ function normalizeText(str) {
     .replace(/[\u2018\u2019\u201A\u201B\u2032\u2035`]/g, "'")
     .replace(/[\u201C\u201D"']/g, '"')
     .replace(/[\u2010-\u2015\u2212\-\–—]/g, '-')
+    .replace(/\s*([()\[\],.:;!?])\s*/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -78,8 +79,11 @@ function extractSourceGroundTruth(filePath) {
       if (lines[k].startsWith('__TABLE_PLACEHOLDER_')) {
         tablesInQ.push(lines[k]);
       }
-      if (/^1\s*[\)\]]/.test(kClean)) {
-        firstOptIdx = k;
+      if (/^1\s*[\)\]\.]/.test(kClean)) {
+        // Accept "1." as first option if "2)" / "2]" / "2." follows soon after
+        if (/^1\s*[\)\]]/.test(kClean) || (k + 1 < ansIdx && /^2\s*[\)\]\.]/.test(lines[k + 1].replace(/\*\*/g, '').trim()))) {
+          firstOptIdx = k;
+        }
       }
       const qm = kClean.match(/^(\d{1,4})\.\s*(.+)/);
       if (qm) {
@@ -132,7 +136,12 @@ function extractSourceGroundTruth(filePath) {
       if (nextQm && k > ansIdx + 1) {
         let hasOptAhead = false;
         for (let look = k + 1; look < Math.min(k + 15, nextBoundary); look++) {
-          if (/^1\s*[\)\]]/.test(lines[look].replace(/\*\*/g, '').trim())) {
+          const lookClean = lines[look].replace(/\*\*/g, '').trim();
+          if (/^1\s*[\)\]]/.test(lookClean)) {
+            hasOptAhead = true;
+            break;
+          }
+          if (/^1\s*\.\s+/.test(lookClean) && look + 1 < nextBoundary && /^2\s*[\)\]\.]/.test(lines[look + 1].replace(/\*\*/g, '').trim())) {
             hasOptAhead = true;
             break;
           }
