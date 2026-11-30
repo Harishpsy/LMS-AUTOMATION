@@ -63,6 +63,11 @@ const storage = multer.diskStorage({
       folderName = weekSub
         ? path.join('Uploaded Documents', 'Weekly', weekSub)
         : path.join('Uploaded Documents', 'Weekly');
+    } else if (req.query.folder === 'weekly-content') {
+      const weekSub = req.query.week ? String(req.query.week).replace(/[<>:"/\\|?*]+/g, '_').trim() : '';
+      folderName = weekSub
+        ? path.join('Uploaded Documents', 'WeeklyContent', weekSub)
+        : path.join('Uploaded Documents', 'WeeklyContent');
     }
     const dir = path.join(ROOT_DIR, folderName);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -742,29 +747,40 @@ app.get('/api/pdf-gen/files', (req, res) => {
       fs.mkdirSync(uploadedWeeklyDir, { recursive: true });
     }
 
-    const weeklyGroups = [];
-    const uploadedWeeklySubFiles = [];
-    if (fs.existsSync(uploadedWeeklyDir)) {
-      const entries = fs.readdirSync(uploadedWeeklyDir, { withFileTypes: true });
-      for (const ent of entries) {
-        if (ent.isDirectory() && ent.name !== 'extracted_assets') {
-          const subDir = path.join(uploadedWeeklyDir, ent.name);
-          const subFiles = listSourceFiles(subDir);
-          if (subFiles.length > 0) {
-            weeklyGroups.push({
-              folder: ent.name,
-              label: ent.name,
-              path: subDir,
-              count: subFiles.length,
-              totalQuestions: subFiles.length * 30,
-              files: subFiles
-            });
-            uploadedWeeklySubFiles.push(...subFiles);
+    const uploadedWeeklyContentDir = path.join(ROOT_DIR, 'Uploaded Documents', 'WeeklyContent');
+    if (!fs.existsSync(uploadedWeeklyContentDir)) {
+      fs.mkdirSync(uploadedWeeklyContentDir, { recursive: true });
+    }
+
+    const collectSubGroups = (baseDir) => {
+      const groups = [];
+      const subFilesAll = [];
+      if (fs.existsSync(baseDir)) {
+        const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+        for (const ent of entries) {
+          if (ent.isDirectory() && ent.name !== 'extracted_assets') {
+            const subDir = path.join(baseDir, ent.name);
+            const subFiles = listSourceFiles(subDir);
+            if (subFiles.length > 0) {
+              groups.push({
+                folder: ent.name,
+                label: ent.name,
+                path: subDir,
+                count: subFiles.length,
+                totalQuestions: subFiles.length * 30,
+                files: subFiles
+              });
+              subFilesAll.push(...subFiles);
+            }
           }
         }
       }
-    }
-    weeklyGroups.sort((a, b) => b.folder.localeCompare(a.folder));
+      groups.sort((a, b) => b.folder.localeCompare(a.folder));
+      return { groups, subFilesAll };
+    };
+
+    const { groups: weeklyGroups, subFilesAll: uploadedWeeklySubFiles } = collectSubGroups(uploadedWeeklyDir);
+    const { groups: weeklyContentGroups, subFilesAll: uploadedWeeklyContentSubFiles } = collectSubGroups(uploadedWeeklyContentDir);
 
     // Discover month subfolders in Uploaded Documents/Monthly (e.g. 2026-10, 2026-11)
     const monthlyGroups = [];
@@ -815,6 +831,10 @@ app.get('/api/pdf-gen/files', (req, res) => {
       ...uploadedWeeklySubFiles,
       ...listSourceFiles(uploadedWeeklyDir)
     ];
+    const weeklyContentSources = [
+      ...uploadedWeeklyContentSubFiles,
+      ...listSourceFiles(uploadedWeeklyContentDir)
+    ];
     const generated = listGeneratedFiles();
     const currentGenerated = getCurrentGeneratedFiles();
 
@@ -831,6 +851,8 @@ app.get('/api/pdf-gen/files', (req, res) => {
       weeklySources,
       weeklyGroups,
       weeklyTotalQuestions,
+      weeklyContentSources,
+      weeklyContentGroups,
       quizDocSources,
       currentGenerated,
       weeklyCurrentGenerated: (latestWeeklyRun.files || []).filter(f => f && f.path && fs.existsSync(f.path)),
@@ -1024,37 +1046,118 @@ app.post('/api/pdf-gen/generate-monthly', async (req, res) => {
 });
 
 /**
+ * POST /api/pdf-gen/weekly-preview
+ * Returns per-topic item counts for selected HandWritten Notes & Topic Content sources before generation.
+ */
+app.post('/api/pdf-gen/weekly-preview', (req, res) => {
+  try {
+    const {
+      folderPath,
+      filePath,
+      filePaths,
+      topicContentFolderPath,
+      topicContentFilePath,
+      topicContentFilePaths
+    } = req.body || {};
+
+    const uploadedWeeklyDir = path.join(ROOT_DIR, 'Uploaded Documents', 'Weekly');
+    const uploadedWeeklyContentDir = path.join(ROOT_DIR, 'Uploaded Documents', 'WeeklyContent');
+
+    const resolveOptional = (fPaths, fPath, dirPath, allKey, defaultDir) => {
+      if (Array.isArray(fPaths) && fPaths.length > 0) {
+        return fPaths.map(p => (path.isAbsolute(p) ? p : path.join(ROOT_DIR, p))).filter(p => fs.existsSync(p));
+      }
+      if (fPath) {
+        const p = path.isAbsolute(fPath) ? fPath : path.join(ROOT_DIR, fPath);
+        return fs.existsSync(p) ? p : null;
+      }
+      if (dirPath && dirPath !== allKey) {
+        const p = path.isAbsolute(dirPath) ? dirPath : path.join(ROOT_DIR, dirPath);
+        return fs.existsSync(p) ? p : null;
+      }
+      if (dirPath === allKey) {
+        return fs.existsSync(defaultDir) ? defaultDir : null;
+      }
+      return null;
+    };
+
+    const target = resolveOptional(filePaths, filePath, folderPath, 'weekly-all', uploadedWeeklyDir);
+    const topicContentTarget = resolveOptional(
+      topicContentFilePaths,
+      topicContentFilePath,
+      topicContentFolderPath,
+      'weekly-content-all',
+      uploadedWeeklyContentDir
+    );
+
+    try {
+      delete require.cache[require.resolve('./weeklyPdfGenerator')];
+      delete require.cache[require.resolve('./weeklyTemplateInjector')];
+    } catch {}
+    const { getWeeklyPreview } = require('./weeklyPdfGenerator');
+    const preview = getWeeklyPreview(target, { topicContentSource: topicContentTarget });
+    res.json({ success: true, ...preview });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * POST /api/pdf-gen/generate-weekly
  * Generates Weekly Topic-Wise DOCX (English and Hindi) from files in Uploaded Documents/Weekly
  */
 app.post('/api/pdf-gen/generate-weekly', async (req, res) => {
   try {
-    const { folderPath, weekLabel, filePath, filePaths } = req.body;
+    const {
+      folderPath,
+      weekLabel,
+      filePath,
+      filePaths,
+      topicContentFolderPath,
+      topicContentFilePath,
+      topicContentFilePaths
+    } = req.body;
     const label = (weekLabel || 'November 2026 - 3rd Week').trim();
     const uploadedWeeklyDir = path.join(ROOT_DIR, 'Uploaded Documents', 'Weekly');
+    const uploadedWeeklyContentDir = path.join(ROOT_DIR, 'Uploaded Documents', 'WeeklyContent');
 
-    let target = null;
-    if (Array.isArray(filePaths) && filePaths.length > 0) {
-      target = filePaths.map(p => (path.isAbsolute(p) ? p : path.join(ROOT_DIR, p)));
-      const missing = target.find(p => !fs.existsSync(p));
-      if (missing) {
-        return res.status(404).json({ error: 'Selected file not found: ' + missing });
+    const resolveTarget = (fPaths, fPath, dirPath, allKey, defaultDir) => {
+      if (Array.isArray(fPaths) && fPaths.length > 0) {
+        const list = fPaths.map(p => (path.isAbsolute(p) ? p : path.join(ROOT_DIR, p)));
+        const missing = list.find(p => !fs.existsSync(p));
+        if (missing) throw new Error('Selected file not found: ' + missing);
+        return list;
       }
-    } else if (filePath) {
-      target = path.isAbsolute(filePath) ? filePath : path.join(ROOT_DIR, filePath);
-      if (!fs.existsSync(target)) {
-        return res.status(404).json({ error: 'Target file not found: ' + target });
+      if (fPath) {
+        const p = path.isAbsolute(fPath) ? fPath : path.join(ROOT_DIR, fPath);
+        if (!fs.existsSync(p)) throw new Error('Target file not found: ' + p);
+        return p;
       }
-    } else if (folderPath && folderPath !== 'weekly-all') {
-      target = path.isAbsolute(folderPath) ? folderPath : path.join(ROOT_DIR, folderPath);
-      if (!fs.existsSync(target)) {
-        return res.status(404).json({ error: 'Target folder not found: ' + target });
+      if (dirPath && dirPath !== allKey) {
+        const p = path.isAbsolute(dirPath) ? dirPath : path.join(ROOT_DIR, dirPath);
+        if (!fs.existsSync(p)) throw new Error('Target folder not found: ' + p);
+        return p;
       }
-    } else {
-      target = uploadedWeeklyDir;
-      if (!fs.existsSync(target)) {
-        return res.status(404).json({ error: 'Uploaded Documents/Weekly folder not found' });
+      if (dirPath === allKey || !dirPath) {
+        return fs.existsSync(defaultDir) ? defaultDir : null;
       }
+      return null;
+    };
+
+    const target = resolveTarget(filePaths, filePath, folderPath, 'weekly-all', uploadedWeeklyDir);
+    if (!target) {
+      return res.status(404).json({ error: 'Uploaded Documents/Weekly folder not found' });
+    }
+
+    let topicContentTarget = null;
+    if (topicContentFilePaths || topicContentFilePath || topicContentFolderPath) {
+      topicContentTarget = resolveTarget(
+        topicContentFilePaths,
+        topicContentFilePath,
+        topicContentFolderPath,
+        'weekly-content-all',
+        uploadedWeeklyContentDir
+      );
     }
 
     res.json({ started: true });
@@ -1072,11 +1175,16 @@ app.post('/api/pdf-gen/generate-weekly', async (req, res) => {
     } catch {}
     const { generateWeeklyQuiz } = require('./weeklyPdfGenerator');
 
+    let lastBreakdown = null;
     generateWeeklyQuiz(target, label, (event) => {
+      if (event && typeof event === 'object' && event.type === 'weekly-breakdown') {
+        lastBreakdown = event.breakdown;
+        return;
+      }
       const message = typeof event === 'string' ? event : (event.message || JSON.stringify(event));
       const level = (typeof event === 'object' && event.type && event.type !== 'pdf-gen-log') ? event.type : (event.level || 'info');
       broadcastEvent({ type: 'pdf-gen-log', message, level });
-    }).then((generatedFiles) => {
+    }, { topicContentSource: topicContentTarget }).then((generatedFiles) => {
       const docxFiles = generatedFiles.filter(f => typeof f === 'string' && f.endsWith('.docx'));
       const filesMeta = docxFiles.map(f => getGeneratedFileMeta(f));
       latestWeeklyRun = {
@@ -1086,7 +1194,8 @@ app.post('/api/pdf-gen/generate-weekly', async (req, res) => {
       broadcastEvent({
         type: 'pdf-gen-complete',
         mode: 'weekly',
-        files: filesMeta
+        files: filesMeta,
+        breakdown: lastBreakdown
       });
     }).catch(err => {
       broadcastEvent({ type: 'pdf-gen-error', message: err.message });

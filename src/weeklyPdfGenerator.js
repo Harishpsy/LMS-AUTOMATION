@@ -9,6 +9,7 @@ const { convertDocxToPdf } = require('./docxToPdf');
 const {
   injectQuestionsIntoWeeklyTemplate,
   injectWeeklyContentIntoTemplate,
+  previewWeeklyBreakdown,
   isWeeklyContentDocx,
   DEFAULT_WEEKLY_TEMPLATE_PATH
 } = require('./weeklyTemplateInjector');
@@ -66,15 +67,16 @@ function resolveWeeklyFiles(sourceInput) {
 /**
  * Generate Weekly Topic-Wise Quiz (creates English weekly from English files, Hindi weekly from Hindi files)
  */
-async function generateWeeklyQuiz(sourceFolderPath, weekLabel, onLog) {
+async function generateWeeklyQuiz(sourceFolderPath, weekLabel, onLog, options = {}) {
   const log = onLog || console.log;
   const label = (weekLabel || 'Weekly Quiz').trim();
   const files = resolveWeeklyFiles(sourceFolderPath);
+  const topicContentFiles = options.topicContentSource ? resolveWeeklyFiles(options.topicContentSource) : [];
 
-  if (files.length === 0) {
+  if (files.length === 0 && topicContentFiles.length === 0) {
     throw new Error('No .docx files found in ' + (Array.isArray(sourceFolderPath) ? sourceFolderPath.join(', ') : sourceFolderPath));
   }
-  log({ type: 'info', message: `📁 Found ${files.length} file(s) to process for ${label}` });
+  log({ type: 'info', message: `📁 Found ${files.length} HandWritten/Quiz file(s) and ${topicContentFiles.length} Topic Content file(s) for ${label}` });
 
   const englishQuestions = [];
   const hindiQuestions = [];
@@ -137,7 +139,7 @@ async function generateWeeklyQuiz(sourceFolderPath, weekLabel, onLog) {
   }
 
   const totalVerified = englishQuestions.length + hindiQuestions.length;
-  const totalContentFiles = englishContentFiles.length + hindiContentFiles.length;
+  const totalContentFiles = englishContentFiles.length + hindiContentFiles.length + topicContentFiles.length;
   if (totalVerified === 0 && totalContentFiles === 0) {
     throw new Error('No valid questions or weekly content could be parsed from the selected source file(s).');
   }
@@ -165,23 +167,37 @@ async function generateWeeklyQuiz(sourceFolderPath, weekLabel, onLog) {
     ? DEFAULT_WEEKLY_TEMPLATE_PATH
     : null;
 
+  const enTopicContentFiles = topicContentFiles.filter(f => !/hindi|हिन्दी|हिंदी/i.test(path.basename(f)));
+  const hiTopicContentFiles = topicContentFiles.filter(f => /hindi|हिन्दी|हिंदी/i.test(path.basename(f)));
+
   const contentOutputs = [
-    { files: englishContentFiles, isHindi: false, langLabel: 'English', outPath: path.join(weeklyDir, `Weekly_Content_${safeName}_English.docx`) },
-    { files: hindiContentFiles, isHindi: true, langLabel: 'Hindi', outPath: path.join(weeklyDir, `Weekly_Content_${safeName}_Hindi.docx`) }
+    { files: englishContentFiles, topicFiles: enTopicContentFiles, isHindi: false, langLabel: 'English', outPath: path.join(weeklyDir, `Weekly_Content_${safeName}_English.docx`) },
+    { files: hindiContentFiles, topicFiles: hiTopicContentFiles, isHindi: true, langLabel: 'Hindi', outPath: path.join(weeklyDir, `Weekly_Content_${safeName}_Hindi.docx`) }
   ];
 
   for (const out of contentOutputs) {
-    if (out.files.length === 0) continue;
-    log({ type: 'info', message: `📝 Consolidating ${out.langLabel} Weekly HandWritten Notes (${out.files.length} file(s))...` });
+    if (out.files.length === 0 && out.topicFiles.length === 0) continue;
+    log({ type: 'info', message: `📝 Consolidating ${out.langLabel} Weekly DOCX (${out.files.length} HandWritten, ${out.topicFiles.length} Topic Content)...` });
     const stats = injectWeeklyContentIntoTemplate({
       templatePath: weeklyTemplate,
       filePaths: out.files,
+      topicContentFilePaths: out.topicFiles,
       weekLabel: label,
       outputPath: out.outPath,
       isHindi: out.isHindi,
       includeDetailedContent: false
     });
-    log({ type: 'success', message: `✅ ${out.langLabel} Weekly HandWritten DOCX: ${path.basename(out.outPath)} (${stats.hwTopics} HandWritten topics)` });
+    log({
+      type: 'success',
+      message: `✅ ${out.langLabel} Weekly DOCX: ${path.basename(out.outPath)} (${stats.hwTopics} HandWritten topics: ${stats.hwTotal} items, ${stats.dcTopics} Topic Content topics: ${stats.dcTotal} items)`
+    });
+    log({
+      type: 'weekly-breakdown',
+      breakdown: {
+        handwritten: { total: stats.hwTotal, topics: stats.hwBreakdown },
+        topicContent: { total: stats.dcTotal, topics: stats.dcBreakdown }
+      }
+    });
     generatedFiles.push(out.outPath);
 
     const pdfPath = out.outPath.replace(/\.docx$/i, '.pdf');
@@ -258,6 +274,22 @@ async function generateWeeklyQuiz(sourceFolderPath, weekLabel, onLog) {
   return generatedFiles;
 }
 
+function getWeeklyPreview(sourceFolderPath, options = {}) {
+  const files = sourceFolderPath ? resolveWeeklyFiles(sourceFolderPath) : [];
+  const topicContentFiles = options.topicContentSource ? resolveWeeklyFiles(options.topicContentSource) : [];
+  const contentFiles = files.filter(f => isWeeklyContentDocx(f));
+  const breakdown = previewWeeklyBreakdown({
+    filePaths: contentFiles,
+    topicContentFilePaths: topicContentFiles
+  });
+  return {
+    sourceFileCount: files.length,
+    topicContentFileCount: topicContentFiles.length,
+    ...breakdown
+  };
+}
+
 module.exports = {
-  generateWeeklyQuiz
+  generateWeeklyQuiz,
+  getWeeklyPreview
 };

@@ -10,15 +10,61 @@ import { showError } from './error.js';
 let weeklyState = {
   weeklySources: [],
   weeklyGroups: [],
+  weeklyContentSources: [],
+  weeklyContentGroups: [],
   generatedWeekly: [],
   currentGenerated: []
 };
 
+function bindWeeklyUploadButton(btnId, inputId, folderParam, selectId, defaultLabel) {
+  const btn = document.getElementById(btnId);
+  const input = document.getElementById(inputId);
+  const weekLabelInput = document.getElementById('weeklyLabelInput');
+  if (!btn || !input) return;
+
+  btn.addEventListener('click', () => input.click());
+  input.addEventListener('change', async () => {
+    const files = input.files;
+    if (!files || files.length === 0) return;
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Uploading...';
+    try {
+      const weekSub = (weekLabelInput && weekLabelInput.value.trim()) || '';
+      const formData = new FormData();
+      for (const f of files) {
+        formData.append('files', f);
+      }
+      const url = `/api/pdf-gen/upload?folder=${encodeURIComponent(folderParam)}${weekSub ? `&week=${encodeURIComponent(weekSub)}` : ''}`;
+      const res = await fetch(url, { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Upload failed');
+
+      appendLog(`📥 Uploaded ${data.files.length} file(s) to ${data.folder}`, 'success');
+      await loadWeeklyFiles();
+
+      const select = document.getElementById(selectId);
+      if (select && data.folderPath) {
+        const match = Array.from(select.options).find(o => o.value === data.folderPath || o.value === data.path);
+        if (match) {
+          select.value = match.value;
+          await loadWeeklyBreakdownPreview();
+        }
+      }
+    } catch (err) {
+      showError('Weekly Upload Failed', err.message);
+      appendLog(`❌ Upload error: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = defaultLabel;
+      input.value = '';
+    }
+  });
+}
+
 export function initWeeklyGenerator() {
   const btnGenerate = document.getElementById('btnGenerateWeeklyDoc');
   const btnRefresh = document.getElementById('btnRefreshWeeklyList');
-  const btnQuickUpload = document.getElementById('btnQuickWeeklyUpload');
-  const quickFileInput = document.getElementById('quickWeeklyFileInput');
   const sourceSelect = document.getElementById('weeklySourceSelect');
   const weekLabelInput = document.getElementById('weeklyLabelInput');
 
@@ -29,51 +75,26 @@ export function initWeeklyGenerator() {
     btnRefresh.addEventListener('click', loadWeeklyFiles);
   }
 
+  const topicSelect = document.getElementById('weeklyContentSourceSelect');
+
   if (sourceSelect && weekLabelInput) {
     sourceSelect.addEventListener('change', () => {
       const opt = sourceSelect.options[sourceSelect.selectedIndex];
       if (opt && opt.dataset.label) {
         weekLabelInput.value = opt.dataset.label;
       }
+      loadWeeklyBreakdownPreview();
     });
   }
 
-  if (btnQuickUpload && quickFileInput) {
-    btnQuickUpload.addEventListener('click', () => quickFileInput.click());
-    quickFileInput.addEventListener('change', async () => {
-      const files = quickFileInput.files;
-      if (!files || files.length === 0) return;
-
-      btnQuickUpload.disabled = true;
-      btnQuickUpload.textContent = '⏳ Uploading...';
-      try {
-        const weekSub = (weekLabelInput && weekLabelInput.value.trim()) || '';
-        const formData = new FormData();
-        for (const f of files) {
-          formData.append('files', f);
-        }
-        const url = `/api/pdf-gen/upload?folder=weekly${weekSub ? `&week=${encodeURIComponent(weekSub)}` : ''}`;
-        const res = await fetch(url, { method: 'POST', body: formData });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Upload failed');
-
-        appendLog(`📥 Uploaded ${data.files.length} file(s) to ${data.folder}`, 'success');
-        await loadWeeklyFiles();
-
-        if (sourceSelect && data.folderPath) {
-          const match = Array.from(sourceSelect.options).find(o => o.value === data.folderPath || o.value === data.path);
-          if (match) sourceSelect.value = match.value;
-        }
-      } catch (err) {
-        showError('Weekly Upload Failed', err.message);
-        appendLog(`❌ Upload error: ${err.message}`, 'error');
-      } finally {
-        btnQuickUpload.disabled = false;
-        btnQuickUpload.textContent = '📤 Upload to Weekly Folder';
-        quickFileInput.value = '';
-      }
+  if (topicSelect) {
+    topicSelect.addEventListener('change', () => {
+      loadWeeklyBreakdownPreview();
     });
   }
+
+  bindWeeklyUploadButton('btnQuickWeeklyUpload', 'quickWeeklyFileInput', 'weekly', 'weeklySourceSelect', '📤 Upload HandWritten .docx');
+  bindWeeklyUploadButton('btnQuickWeeklyContentUpload', 'quickWeeklyContentFileInput', 'weekly-content', 'weeklyContentSourceSelect', '📤 Upload Topic Content .docx');
 
   loadWeeklyFiles();
 }
@@ -86,13 +107,17 @@ export async function loadWeeklyFiles() {
 
     weeklyState.weeklySources = data.weeklySources || [];
     weeklyState.weeklyGroups = data.weeklyGroups || [];
+    weeklyState.weeklyContentSources = data.weeklyContentSources || [];
+    weeklyState.weeklyContentGroups = data.weeklyContentGroups || [];
     weeklyState.generatedWeekly = (data.generated && data.generated.weekly) || [];
     if (Array.isArray(data.weeklyCurrentGenerated)) {
       weeklyState.currentGenerated = data.weeklyCurrentGenerated;
     }
 
     renderSourceSelect();
+    renderTopicContentSelect();
     renderGeneratedWeeklyFiles();
+    await loadWeeklyBreakdownPreview();
   } catch (err) {
     showError('Failed to Load Weekly Files', err.message);
   }
@@ -161,6 +186,55 @@ function renderSourceSelect() {
   }
 }
 
+function renderTopicContentSelect() {
+  const select = document.getElementById('weeklyContentSourceSelect');
+  if (!select) return;
+
+  const prev = select.value;
+  select.innerHTML = '';
+
+  const noneOpt = document.createElement('option');
+  noneOpt.value = '';
+  noneOpt.textContent = 'None (HandWritten Notes only)';
+  select.appendChild(noneOpt);
+
+  const totalFiles = weeklyState.weeklyContentSources.length;
+  if (totalFiles === 0) return;
+
+  const allOpt = document.createElement('option');
+  allOpt.value = 'weekly-content-all';
+  allOpt.textContent = `📁 All Files in Uploaded Documents/WeeklyContent (${totalFiles} file(s))`;
+  select.appendChild(allOpt);
+
+  if (weeklyState.weeklyContentGroups.length > 0) {
+    const grpHeader = document.createElement('optgroup');
+    grpHeader.label = 'Topic Content Folders';
+    for (const grp of weeklyState.weeklyContentGroups) {
+      const opt = document.createElement('option');
+      opt.value = grp.path;
+      opt.dataset.type = 'folder';
+      opt.textContent = `📂 ${grp.label} (${grp.count} file(s))`;
+      grpHeader.appendChild(opt);
+    }
+    select.appendChild(grpHeader);
+  }
+
+  const filesHeader = document.createElement('optgroup');
+  filesHeader.label = 'Individual Topic Content .docx Files';
+  for (const f of weeklyState.weeklyContentSources) {
+    const opt = document.createElement('option');
+    opt.value = f.path;
+    opt.dataset.type = 'file';
+    opt.textContent = `📄 ${f.name}`;
+    filesHeader.appendChild(opt);
+  }
+  select.appendChild(filesHeader);
+
+  if (prev && Array.from(select.options).some(o => o.value === prev)) {
+    select.value = prev;
+  }
+}
+
 export function setWeeklyGeneratingState(state, message) {
   const btn = document.getElementById('btnGenerateWeeklyDoc');
   const banner = document.getElementById('weeklyStatusBanner');
@@ -191,28 +265,111 @@ export function setWeeklyGeneratingState(state, message) {
       btn.textContent = '⏳ Preparing Weekly DOCX...';
     } else {
       btn.disabled = false;
-      btn.textContent = '📅 Generate Weekly Topic-Wise (DOCX)';
+      btn.textContent = '📅 Generate Weekly DOCX (Merge Selected)';
     }
   }
 }
 
-async function onGenerateWeekly() {
+function getSelectedPayloads() {
   const select = document.getElementById('weeklySourceSelect');
-  const weekLabelInput = document.getElementById('weeklyLabelInput');
-
+  const topicSelect = document.getElementById('weeklyContentSourceSelect');
   const selectedVal = select ? select.value : '';
-  if (!selectedVal) {
-    showError('No Source Selected', 'Please add or select a .docx file in Uploaded Documents/Weekly first.');
+  const selectedTopicVal = topicSelect ? topicSelect.value : '';
+
+  const selectedOpt = select && select.options[select.selectedIndex];
+  const isFile = selectedOpt && selectedOpt.dataset.type === 'file';
+  const topicOpt = topicSelect && topicSelect.options[topicSelect.selectedIndex];
+  const isTopicFile = topicOpt && topicOpt.dataset.type === 'file';
+
+  const payload = {};
+  if (selectedVal) {
+    if (isFile) payload.filePath = selectedVal;
+    else payload.folderPath = selectedVal;
+  }
+  if (selectedTopicVal) {
+    if (isTopicFile) payload.topicContentFilePath = selectedTopicVal;
+    else payload.topicContentFolderPath = selectedTopicVal;
+  }
+  return { payload, selectedVal, selectedTopicVal };
+}
+
+export async function loadWeeklyBreakdownPreview() {
+  const hwEl = document.getElementById('weeklyHwTopicCounts');
+  const dcEl = document.getElementById('weeklyDcTopicCounts');
+  const { payload, selectedVal, selectedTopicVal } = getSelectedPayloads();
+
+  if (!selectedVal && !selectedTopicVal) {
+    if (hwEl) hwEl.textContent = 'No source selected';
+    if (dcEl) dcEl.textContent = 'None selected';
     return;
   }
 
-  const selectedOpt = select.options[select.selectedIndex];
-  const isFile = selectedOpt && selectedOpt.dataset.type === 'file';
-  const weekLabel = (weekLabelInput && weekLabelInput.value.trim()) || 'November 2026 - 3rd Week';
+  if (hwEl) hwEl.textContent = 'Counting topics...';
+  if (dcEl) dcEl.textContent = selectedTopicVal ? 'Counting topics...' : 'None selected';
 
-  const payload = isFile
-    ? { filePath: selectedVal, weekLabel }
-    : { folderPath: selectedVal, weekLabel };
+  try {
+    const res = await fetch('/api/pdf-gen/weekly-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Preview failed');
+    renderWeeklyBreakdown(data, 'before');
+  } catch (err) {
+    if (hwEl) hwEl.textContent = 'Preview unavailable';
+    if (dcEl) dcEl.textContent = 'Preview unavailable';
+  }
+}
+
+export function renderWeeklyBreakdown(breakdown, stage = 'before') {
+  const badge = document.getElementById('weeklyBreakdownStageBadge');
+  const totalsEl = document.getElementById('weeklyBreakdownTotals');
+  const hwEl = document.getElementById('weeklyHwTopicCounts');
+  const dcEl = document.getElementById('weeklyDcTopicCounts');
+  if (!breakdown || !hwEl || !dcEl) return;
+
+  if (badge) {
+    if (stage === 'after') {
+      badge.textContent = '✅ Confirmed After Generation';
+      badge.style.background = 'rgba(16, 185, 129, 0.18)';
+      badge.style.color = '#10b981';
+    } else {
+      badge.textContent = 'Before Generation';
+      badge.style.background = 'rgba(14, 165, 233, 0.15)';
+      badge.style.color = '#38bdf8';
+    }
+  }
+
+  const hw = breakdown.handwritten || { total: 0, topics: [] };
+  const dc = breakdown.topicContent || { total: 0, topics: [] };
+
+  if (totalsEl) {
+    totalsEl.textContent = `HandWritten: ${hw.total} item(s) · Topic Content: ${dc.total} item(s)`;
+  }
+
+  const renderPills = (topics, emptyText, accentBg, accentColor) => {
+    if (!topics || topics.length === 0) return `<span style="color: var(--text-muted);">${emptyText}</span>`;
+    return topics.map(t =>
+      `<span style="padding: 3px 9px; border-radius: 999px; background: ${accentBg}; color: ${accentColor}; font-weight: 600;">${escapeHtml(t.topic)}: ${t.count}</span>`
+    ).join('');
+  };
+
+  hwEl.innerHTML = renderPills(hw.topics, 'No HandWritten items found', 'rgba(14, 165, 233, 0.12)', '#38bdf8');
+  dcEl.innerHTML = renderPills(dc.topics, 'None selected', 'rgba(139, 92, 246, 0.12)', '#a78bfa');
+}
+
+async function onGenerateWeekly() {
+  const weekLabelInput = document.getElementById('weeklyLabelInput');
+  const { payload, selectedVal, selectedTopicVal } = getSelectedPayloads();
+
+  if (!selectedVal && !selectedTopicVal) {
+    showError('No Source Selected', 'Please select at least a HandWritten Notes or Topic Content .docx source.');
+    return;
+  }
+
+  const weekLabel = (weekLabelInput && weekLabelInput.value.trim()) || 'November 2026 - 3rd Week';
+  payload.weekLabel = weekLabel;
 
   setWeeklyGeneratingState('preparing', `Preparing Weekly DOCX for "${weekLabel}"... Please wait.`);
 

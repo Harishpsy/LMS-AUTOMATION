@@ -172,28 +172,49 @@
           </div>
 
           <div style="padding: 18px; background: rgba(14, 165, 233, 0.05); border-radius: var(--radius-md); border: 1px solid rgba(14, 165, 233, 0.25);">
-            <div style="display: grid; grid-template-columns: minmax(260px, 2fr) minmax(200px, 1fr); gap: 16px; align-items: end;">
-              <div class="select-group" style="margin: 0;">
-                <label for="weeklySourceSelect">Source from <code>Uploaded Documents/Weekly</code>:</label>
-                <select id="weeklySourceSelect" class="styled-select">
-                  <option value="">Loading weekly source files...</option>
-                </select>
+            <div style="display: grid; grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr); gap: 16px; align-items: end;">
+              <!-- Uploader 1: HandWritten Notes -->
+              <div style="padding: 12px; border-radius: var(--radius-md); border: 1px solid rgba(14, 165, 233, 0.2); background: var(--bg-card);">
+                <div class="select-group" style="margin: 0 0 10px 0;">
+                  <label for="weeklySourceSelect">1. HandWritten Notes Source (<code>Uploaded Documents/Weekly</code>):</label>
+                  <select id="weeklySourceSelect" class="styled-select">
+                    <option value="">Loading HandWritten source files...</option>
+                  </select>
+                </div>
+                <div style="display: flex; justify-content: flex-end;">
+                  <button id="btnQuickWeeklyUpload" type="button" class="btn btn-secondary" style="height: 36px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;" title="Upload .docx file(s) to Uploaded Documents/Weekly">
+                    📤 Upload HandWritten .docx
+                  </button>
+                  <input type="file" id="quickWeeklyFileInput" accept=".docx" multiple class="hidden-file-input">
+                </div>
               </div>
 
-              <div class="input-field" style="margin: 0;">
-                <label for="weeklyLabelInput">Week &amp; Month Label:</label>
-                <input type="text" id="weeklyLabelInput" value="November 2026 - 3rd Week" placeholder="e.g. November 2026 - 3rd Week">
+              <!-- Uploader 2: Topic Content -->
+              <div style="padding: 12px; border-radius: var(--radius-md); border: 1px solid rgba(139, 92, 246, 0.25); background: var(--bg-card);">
+                <div class="select-group" style="margin: 0 0 10px 0;">
+                  <label for="weeklyContentSourceSelect">2. Topic Content Source (<code>Uploaded Documents/WeeklyContent</code>):</label>
+                  <select id="weeklyContentSourceSelect" class="styled-select">
+                    <option value="">None (HandWritten Notes only)</option>
+                  </select>
+                </div>
+                <div style="display: flex; justify-content: flex-end;">
+                  <button id="btnQuickWeeklyContentUpload" type="button" class="btn btn-secondary" style="height: 36px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;" title="Upload shortened Topic Content .docx file(s) to Uploaded Documents/WeeklyContent">
+                    📤 Upload Topic Content .docx
+                  </button>
+                  <input type="file" id="quickWeeklyContentFileInput" accept=".docx" multiple class="hidden-file-input">
+                </div>
               </div>
             </div>
 
-            <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(14, 165, 233, 0.15);">
-              <button id="btnQuickWeeklyUpload" type="button" class="btn btn-secondary" style="height: 42px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;" title="Upload .docx file(s) to Uploaded Documents/Weekly">
-                📤 Upload to Weekly Folder
-              </button>
-              <input type="file" id="quickWeeklyFileInput" accept=".docx" multiple class="hidden-file-input">
+            <!-- Common Week Label & Common Generate Button -->
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(14, 165, 233, 0.15);">
+              <div class="input-field" style="flex: 1; min-width: 240px; margin: 0;">
+                <label for="weeklyLabelInput">Week &amp; Month Label:</label>
+                <input type="text" id="weeklyLabelInput" value="November 2026 - 3rd Week" placeholder="e.g. November 2026 - 3rd Week">
+              </div>
 
-              <button id="btnGenerateWeeklyDoc" class="btn btn-primary" style="height: 42px; font-weight: 600;">
-                📅 Generate Weekly Topic-Wise (DOCX)
+              <button id="btnGenerateWeeklyDoc" class="btn btn-primary" style="height: 42px; font-weight: 600; padding: 0 22px;">
+                📅 Generate Weekly DOCX (Merge Selected)
               </button>
             </div>
 
@@ -201,6 +222,26 @@
             <div id="weeklyStatusBanner" class="hidden" style="margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-md); border: 1px solid rgba(14, 165, 233, 0.35); background: rgba(14, 165, 233, 0.1); display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--text-main);">
               <span id="weeklyStatusIcon">⏳</span>
               <span id="weeklyStatusText">Preparing Weekly DOCX...</span>
+            </div>
+
+            <!-- Before & After Topic-Wise Count Confirmation -->
+            <div id="weeklyBreakdownPanel" style="margin-top: 16px; padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card);">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap;">
+                <div style="font-size: 13px; font-weight: 700; color: var(--text-main);">
+                  📊 Topic-Wise Count Summary <span id="weeklyBreakdownStageBadge" style="margin-left: 8px; padding: 2px 8px; font-size: 11px; border-radius: 999px; background: rgba(14, 165, 233, 0.15); color: #38bdf8;">Before Generation</span>
+                </div>
+                <div id="weeklyBreakdownTotals" style="font-size: 12px; font-weight: 600; color: var(--text-muted);"></div>
+              </div>
+              <div style="display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr); gap: 14px;">
+                <div>
+                  <div style="font-size: 12px; font-weight: 700; color: #38bdf8; margin-bottom: 6px;">HandWritten Notes</div>
+                  <div id="weeklyHwTopicCounts" style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-muted);">Loading...</div>
+                </div>
+                <div>
+                  <div style="font-size: 12px; font-weight: 700; color: #a78bfa; margin-bottom: 6px;">Topic Content</div>
+                  <div id="weeklyDcTopicCounts" style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-muted);">None selected</div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -238,7 +279,7 @@
 
   <script type="module">
     import { initTheme } from './modules/theme.js';
-    import { initWeeklyGenerator, loadWeeklyFiles, setCurrentWeeklyGenerated, setWeeklyGeneratingState } from './modules/weeklyGenUI.js';
+    import { initWeeklyGenerator, loadWeeklyFiles, setCurrentWeeklyGenerated, setWeeklyGeneratingState, renderWeeklyBreakdown } from './modules/weeklyGenUI.js';
     import { appendLog, clearLog } from './modules/logger.js';
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -263,6 +304,7 @@
             appendLog('🎉 Weekly Topic-Wise generation complete!', 'success');
             data.files?.forEach(f => appendLog(`  📄 Created: ${f.name}`, 'success'));
             setWeeklyGeneratingState('done', `Weekly DOCX & PDF ready! (${(data.files || []).map(f => f.name).join(', ')})`);
+            if (data.breakdown) renderWeeklyBreakdown(data.breakdown, 'after');
             if (data.files) setCurrentWeeklyGenerated(data.files);
             loadWeeklyFiles();
           } else if (data.type === 'pdf-gen-error') {

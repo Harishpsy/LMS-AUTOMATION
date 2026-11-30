@@ -370,6 +370,32 @@ function extractWeeklyContentFromFiles(filePaths, hyperlinkRegistry, { includeDe
   return { hwByTopic, dcByTopic, extraRels, extraMedia };
 }
 
+function preserveBodyHeaderFooterRefs(originalXml, finalXml) {
+  const finalSectIdx = finalXml.lastIndexOf('<w:sectPr');
+  if (finalSectIdx === -1) return finalXml;
+  const finalSectSlice = finalXml.slice(finalSectIdx);
+  if (/<w:headerReference\b/.test(finalSectSlice) && /<w:footerReference\b/.test(finalSectSlice)) {
+    return finalXml;
+  }
+
+  const sectMatches = [...originalXml.matchAll(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g)];
+  let headerRef = '';
+  let footerRef = '';
+  for (const m of sectMatches) {
+    const h = m[0].match(/<w:headerReference\b[^>]*\/>/);
+    const f = m[0].match(/<w:footerReference\b[^>]*\/>/);
+    if (h && f) {
+      headerRef = h[0];
+      footerRef = f[0];
+      break;
+    }
+  }
+  if (!headerRef && !footerRef) return finalXml;
+
+  const insertStr = `${headerRef}${footerRef}`;
+  return finalXml.replace(/(<w:sectPr\b[^>]*>)(?![\s\S]*<w:sectPr\b)/, `$1${insertStr}`);
+}
+
 function sortTopicKeys(keys) {
   return [...keys].sort((a, b) => {
     if (a === 'STATE NEWS' && b !== 'STATE NEWS') return 1;
@@ -429,12 +455,154 @@ function cleanAndRenumberHandwrittenBlocks(blockXmls) {
   return cleaned;
 }
 
+function countHandwrittenItems(cleanedBlocks) {
+  let count = 0;
+  for (const xml of cleanedBlocks) {
+    if (!xml.startsWith('<w:p')) continue;
+    const text = getParagraphText(xml);
+    if (/^\d+\)$/.test(text)) count++;
+  }
+  return count;
+}
+
+function countTopicContentItems(blockXmls) {
+  let examHintsCount = 0;
+  let numberedCount = 0;
+  for (const xml of blockXmls) {
+    if (!xml.startsWith('<w:p')) continue;
+    const text = getParagraphText(xml);
+    if (/^Exam Hints\s*:?/i.test(text) || /^परीक्षा\s*(?:संकेत|तथ्य)\s*:?/i.test(text)) {
+      examHintsCount++;
+    } else if (/^\d+[\).]/.test(text)) {
+      numberedCount++;
+    }
+  }
+  if (examHintsCount > 0) return examHintsCount;
+  if (numberedCount > 0) return numberedCount;
+  return blockXmls.length > 0 ? 1 : 0;
+}
+
 /**
- * Inject consolidated Weekly Content (HandWritten Notes only by default) into the Weekly Sample template.
+ * Preview per-topic item counts for HandWritten Notes and Topic Content before generation.
+ */
+function previewWeeklyBreakdown({ filePaths = [], topicContentFilePaths = [] }) {
+  const dummyRegistry = new HyperlinkRegistry(1000);
+
+  const hwExtracted = filePaths.length > 0
+    ? extractWeeklyContentFromFiles(filePaths, dummyRegistry, { includeDetailedContent: false })
+    : { hwByTopic: {} };
+  const hwTopics = sortTopicKeys(Object.keys(hwExtracted.hwByTopic).filter(k => hwExtracted.hwByTopic[k].length > 0));
+  const hwBreakdown = hwTopics.map(topic => ({
+    topic,
+    count: countHandwrittenItems(cleanAndRenumberHandwrittenBlocks(hwExtracted.hwByTopic[topic]))
+  }));
+
+  const topicExtracted = topicContentFilePaths.length > 0
+    ? extractTopicContentFromFiles(topicContentFilePaths, dummyRegistry, 1000)
+    : { dcByTopic: {} };
+  const dcTopics = sortTopicKeys(Object.keys(topicExtracted.dcByTopic).filter(k => topicExtracted.dcByTopic[k].length > 0));
+  const dcBreakdown = dcTopics.map(topic => ({
+    topic,
+    count: countTopicContentItems(cleanTopicContentBlocks(topicExtracted.dcByTopic[topic]))
+  }));
+
+  return {
+    handwritten: {
+      total: hwBreakdown.reduce((sum, t) => sum + t.count, 0),
+      topics: hwBreakdown
+    },
+    topicContent: {
+      total: dcBreakdown.reduce((sum, t) => sum + t.count, 0),
+      topics: dcBreakdown
+    }
+  };
+}
+
+function cleanTopicContentBlocks(blockXmls) {
+  const cleaned = [];
+  for (let xml of blockXmls) {
+    if (xml.startsWith('<w:p')) {
+      const hasMedia = xml.includes('<w:drawing>') || xml.includes('<w:pict>') || xml.includes('<w:object>');
+      const text = getParagraphText(xml);
+      if (!hasMedia && !text) continue;
+      xml = xml.replace(/<w:lastRenderedPageBreak\/>/g, '');
+      xml = xml.replace(/<w:br\s+w:type="page"\s*\/>/g, '');
+    }
+    cleaned.push(xml);
+  }
+  return cleaned;
+}
+
+/**
+ * Extract standalone Topic Content blocks (from shortened/edited Weekly Content .docx files
+ * or Detailed Content sections) grouped by canonical topic.
+ */
+function extractTopicContentFromFiles(filePaths, hyperlinkRegistry, fileIdxOffset = 1000) {
+  const dcByTopic = {};
+  const extraRels = [];
+  const extraMedia = [];
+
+  filePaths.forEach((filePath, idx) => {
+    const fileIdx = fileIdxOffset + idx;
+    const zip = new AdmZip(filePath);
+    const docXml = zip.readAsText('word/document.xml');
+    const relsEntry = zip.getEntry('word/_rels/document.xml.rels');
+    const srcRelsMap = parseRelsMap(relsEntry ? relsEntry.getData().toString('utf8') : '');
+    const idMapper = {};
+
+    const blocks = extractTopLevelBlocks(docXml);
+
+    let dcIdx = blocks.findIndex((b, i) => i > 10 && (/^Detailed Content$/i.test(b.text) || /^Weekly Content/i.test(b.text)));
+    if (dcIdx === -1) {
+      dcIdx = blocks.findIndex(b => /^Detailed Content$/i.test(b.text) || /^Weekly Content/i.test(b.text));
+    }
+
+    let aqIdx = blocks.findIndex((b, i) => i > Math.max(dcIdx, 0) && /^Aspirant Queries$/i.test(b.text));
+    if (aqIdx === -1) aqIdx = blocks.length;
+
+    // If the uploaded Topic Content doc doesn't have a Detailed Content / Weekly Content wrapper,
+    // start from the beginning of the document (first topic header will start collection).
+    const startIdx = dcIdx !== -1 ? dcIdx + 1 : 0;
+
+    let currentTopic = null;
+    for (let i = startIdx; i < aqIdx; i++) {
+      const blk = blocks[i];
+      const t = blk.text;
+      if (/Please Let us Know your Feedback/i.test(t)) continue;
+
+      const topic = isTopicTitle(t || (blk.isTable && !blk.xml.includes('<w:drawing>') ? getParagraphText(blk.xml) : ''));
+      if (topic) {
+        currentTopic = topic;
+        if (!dcByTopic[currentTopic]) dcByTopic[currentTopic] = [];
+        continue;
+      }
+
+      if (!currentTopic) continue;
+
+      const remappedXml = remapBlockRelationships(
+        blk.xml,
+        fileIdx,
+        zip,
+        srcRelsMap,
+        idMapper,
+        hyperlinkRegistry,
+        extraRels,
+        extraMedia
+      );
+      dcByTopic[currentTopic].push(remappedXml);
+    }
+  });
+
+  return { dcByTopic, extraRels, extraMedia };
+}
+
+/**
+ * Inject consolidated Weekly Content (HandWritten Notes + optional Topic Content) into the Weekly Sample template.
  */
 function injectWeeklyContentIntoTemplate({
   templatePath = DEFAULT_WEEKLY_TEMPLATE_PATH,
-  filePaths,
+  filePaths = [],
+  topicContentFilePaths = [],
   weekLabel,
   outputPath,
   isHindi = false,
@@ -452,18 +620,27 @@ function injectWeeklyContentIntoTemplate({
   const hyperlinkRegistry = new HyperlinkRegistry(1000);
   hyperlinkRegistry.initFromRels(relsXml);
 
-  const { hwByTopic, dcByTopic, extraRels, extraMedia } = extractWeeklyContentFromFiles(
-    filePaths,
-    hyperlinkRegistry,
-    { includeDetailedContent }
-  );
+  const hwExtracted = filePaths.length > 0
+    ? extractWeeklyContentFromFiles(filePaths, hyperlinkRegistry, { includeDetailedContent })
+    : { hwByTopic: {}, dcByTopic: {}, extraRels: [], extraMedia: [] };
+
+  const topicExtracted = topicContentFilePaths.length > 0
+    ? extractTopicContentFromFiles(topicContentFilePaths, hyperlinkRegistry, 1000)
+    : { dcByTopic: {}, extraRels: [], extraMedia: [] };
+
+  const hwByTopic = hwExtracted.hwByTopic;
+  const mergedDcByTopic = topicContentFilePaths.length > 0 ? topicExtracted.dcByTopic : hwExtracted.dcByTopic;
+  const extraRels = [...hwExtracted.extraRels, ...topicExtracted.extraRels];
+  const extraMedia = [...hwExtracted.extraMedia, ...topicExtracted.extraMedia];
+
   const hwTopics = sortTopicKeys(Object.keys(hwByTopic).filter(k => hwByTopic[k].length > 0));
-  const dcTopics = includeDetailedContent
-    ? sortTopicKeys(Object.keys(dcByTopic).filter(k => dcByTopic[k].length > 0))
+  const hasTopicContent = topicContentFilePaths.length > 0 || includeDetailedContent;
+  const dcTopics = hasTopicContent
+    ? sortTopicKeys(Object.keys(mergedDcByTopic).filter(k => mergedDcByTopic[k].length > 0))
     : [];
 
   if (hwTopics.length === 0 && dcTopics.length === 0) {
-    throw new Error('Could not extract HandWritten Notes from the selected file(s).');
+    throw new Error('Could not extract HandWritten Notes or Topic Content from the selected file(s).');
   }
 
   const cleanLabel = (weekLabel || 'Weekly Content').trim();
@@ -530,21 +707,30 @@ function injectWeeklyContentIntoTemplate({
 
   // 4. Build consolidated HandWritten Notes XML (left-aligned Segoe Print headers, clean spacing, renumbered 1..N per topic)
   let bodyXml = '';
+  const hwBreakdown = [];
   hwTopics.forEach((topic, idx) => {
     bodyXml += buildWeeklyHandwrittenTopicHeaderXml(topic, idx === 0);
-    bodyXml += cleanAndRenumberHandwrittenBlocks(hwByTopic[topic]).join('');
+    const cleanedHw = cleanAndRenumberHandwrittenBlocks(hwByTopic[topic]);
+    hwBreakdown.push({ topic, count: countHandwrittenItems(cleanedHw) });
+    bodyXml += cleanedHw.join('');
   });
 
+  // 5. Merge uploaded Topic Content right after HandWritten Notes (on a fresh page)
+  const dcBreakdown = [];
   if (dcTopics.length > 0) {
-    bodyXml += '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>';
-    bodyXml += `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="120" w:after="200"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/><w:b/><w:bCs/><w:color w:val="FF0000"/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr><w:t>Weekly Content – ${escapeXml(cleanLabel)}</w:t></w:r></w:p>`;
-    for (const topic of dcTopics) {
-      bodyXml += buildSectionHeaderXml(topic, 300, 140, 36);
-      bodyXml += dcByTopic[topic].join('');
+    if (hwTopics.length > 0) {
+      bodyXml += '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>';
     }
+    bodyXml += `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="120" w:after="200"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/><w:b/><w:bCs/><w:color w:val="FF0000"/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr><w:t>Weekly Content – ${escapeXml(cleanLabel)}</w:t></w:r></w:p>`;
+    dcTopics.forEach((topic, idx) => {
+      bodyXml += buildWeeklyHandwrittenTopicHeaderXml(topic, idx === 0);
+      const cleanedDc = cleanTopicContentBlocks(mergedDcByTopic[topic]);
+      dcBreakdown.push({ topic, count: countTopicContentItems(cleanedDc) });
+      bodyXml += cleanedDc.join('');
+    });
   }
 
-  const finalXml = xml.slice(0, injectStartIdx) + bodyXml + xml.slice(injectEndIdx);
+  const finalXml = preserveBodyHeaderFooterRefs(xml, xml.slice(0, injectStartIdx) + bodyXml + xml.slice(injectEndIdx));
   zip.updateFile('word/document.xml', Buffer.from(finalXml, 'utf8'));
 
   // 5. Add media files, relationships, and content types
@@ -582,7 +768,14 @@ function injectWeeklyContentIntoTemplate({
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
   safeWriteFileSync(outputPath, zip.toBuffer());
 
-  return { hwTopics: hwTopics.length, dcTopics: dcTopics.length };
+  return {
+    hwTopics: hwTopics.length,
+    dcTopics: dcTopics.length,
+    hwBreakdown,
+    dcBreakdown,
+    hwTotal: hwBreakdown.reduce((sum, t) => sum + t.count, 0),
+    dcTotal: dcBreakdown.reduce((sum, t) => sum + t.count, 0)
+  };
 }
 
 function buildWeeklyQuestionsBodyXml(questions, hyperlinkRegistry, isTopicWise = true, isHindi = false, tableMap = {}) {
@@ -732,7 +925,7 @@ function injectQuestionsIntoWeeklyTemplate({
   hyperlinkRegistry.initFromRels(relsXml);
 
   const bodyXml = buildWeeklyQuestionsBodyXml(questions, hyperlinkRegistry, isTopicWise, isHindi, tableMap);
-  const finalXml = xml.slice(0, injectStartIdx) + bodyXml + xml.slice(injectEndIdx);
+  const finalXml = preserveBodyHeaderFooterRefs(xml, xml.slice(0, injectStartIdx) + bodyXml + xml.slice(injectEndIdx));
 
   zip.updateFile('word/document.xml', Buffer.from(finalXml, 'utf8'));
 
@@ -752,6 +945,7 @@ function injectQuestionsIntoWeeklyTemplate({
 module.exports = {
   injectQuestionsIntoWeeklyTemplate,
   injectWeeklyContentIntoTemplate,
+  previewWeeklyBreakdown,
   isWeeklyContentDocx,
   DEFAULT_WEEKLY_TEMPLATE_PATH
 };
