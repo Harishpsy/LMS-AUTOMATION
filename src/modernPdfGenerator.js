@@ -22,6 +22,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { PDFDocument, rgb, StandardFonts, PDFName, PDFString } = require('pdf-lib');
 const { chromium } = require('playwright');
 const { launchChromium } = require('./browserLauncher');
@@ -844,6 +845,32 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
   const questionBgPages = allTemplateCopies.slice(3, 3 + questionPageCount);
   const aspPage        = allTemplateCopies[3 + questionPageCount];
   const backCoverPage  = allTemplateCopies[3 + questionPageCount + 1];
+
+  // Strip old template body text from the PDF content stream of TOC & question background
+  // pages so only the border/header/footer (/Artifact blocks) remain and text selection is clean.
+  function stripTemplateBodyStream(page) {
+    try {
+      const contentsRef = page.node.Contents();
+      if (!contentsRef) return;
+      const stream = finalDoc.context.lookup(contentsRef);
+      if (!stream || !stream.contents) return;
+      const isFlate = stream.dict && stream.dict.get(PDFName.of('Filter'))?.toString() === '/FlateDecode';
+      const raw = isFlate ? zlib.inflateSync(stream.contents) : Buffer.from(stream.contents);
+      const txt = raw.toString('latin1');
+      const mcidMatch = txt.match(/\/(?:P|Span)\s*<<\s*\/MCID\s+0\b/);
+      if (mcidMatch && mcidMatch.index > 0) {
+        const cleaned = Buffer.from(txt.slice(0, mcidMatch.index), 'latin1');
+        const newBytes = isFlate ? zlib.deflateSync(cleaned) : cleaned;
+        stream.contents = newBytes;
+        stream.dict.set(PDFName.of('Length'), finalDoc.context.obj(newBytes.length));
+      }
+    } catch (e) {
+      console.warn('[modernPdf] Could not strip template body stream:', e.message);
+    }
+  }
+
+  stripTemplateBodyStream(tocBasePage);
+  questionBgPages.forEach(stripTemplateBodyStream);
 
   // ── OPTIMIZATION: Batch-embed ALL Playwright pages at once so font resources
   //    (Segoe UI Emoji, etc.) are shared across all pages instead of duplicated per page.
