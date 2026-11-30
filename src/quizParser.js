@@ -1159,9 +1159,10 @@ function listSourceFiles(folderPath) {
 }
 
 function listGeneratedFiles() {
-  const result = { daily: [], monthly: [], parsed: [] };
+  const result = { daily: [], monthly: [], weekly: [], parsed: [] };
   const dailyDir = path.join(OUTPUT_DIR, 'Daily');
   const monthlyDir = path.join(OUTPUT_DIR, 'Monthly');
+  const weeklyDir = path.join(OUTPUT_DIR, 'Weekly');
   const parsedDir = path.join(OUTPUT_DIR, 'Parsed');
 
   const getFiles = (dir) => {
@@ -1218,6 +1219,7 @@ function listGeneratedFiles() {
 
   result.daily = getFiles(dailyDir);
   result.monthly = getFiles(monthlyDir);
+  result.weekly = getFiles(weeklyDir);
   result.parsed = getFiles(parsedDir);
 
   return result;
