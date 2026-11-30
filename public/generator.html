@@ -1061,19 +1061,26 @@
                   text: '100% Verification Passed! All 30 questions, options, and explanations match original uploaded document perfectly.',
                   metric: 'Passed (100%)'
                 });
-              } else if (msg.includes('Injecting questions into CareersCloud') || msg.includes('Writing document:')) {
+              } else if (msg.includes('Injecting questions into CareersCloud') || msg.includes('Writing document:') || msg.includes('Paginating modern question cards')) {
                 setAgentStandupStage('formatting', {
                   speaker: 'Jules — Template Designer',
                   avatar: '🎨',
-                  text: 'Applying CareersCloud official template: formatting headers, table borders, and question styling...',
-                  metric: 'Building Word DOCX'
+                  text: msg.includes('Paginating modern') ? 'Laying out modern question cards, option pills, and banners...' : 'Applying CareersCloud official template: formatting headers, table borders, and question styling...',
+                  metric: msg.includes('Paginating modern') ? 'Paginating Cards' : 'Building Word DOCX'
                 });
-              } else if (msg.includes('Generating native Daily PDF') || msg.includes('Generating native Monthly PDF')) {
+              } else if (msg.includes('Generating native Daily PDF') || msg.includes('Generating native Monthly PDF') || msg.includes('Merging authentic Word borders/headers')) {
                 setAgentStandupStage('compiling', {
                   speaker: 'Alex — PDF Compiler',
                   avatar: '⚡',
-                  text: 'Converting and rendering native PDF with Word layout engine...',
+                  text: msg.includes('Merging authentic') ? 'Merging Word borders/headers with Modern Question Cards...' : 'Converting and rendering native PDF with Word layout engine...',
                   metric: 'Compiling PDF'
+                });
+              } else if (msg.includes('Modern PDF created:')) {
+                setAgentStandupStage('complete', {
+                  speaker: 'Agent Standup Team',
+                  avatar: '🎉',
+                  text: 'All 4 agents finished! Modern Daily PDF is ready for download.',
+                  metric: '100% Completed'
                 });
               } else if (msg.includes('[Verification Agent] Discrepancies') || msg.includes('Integrity Alert') || msg.includes('Integrity Warning')) {
                 setAgentStandupStage('error', {

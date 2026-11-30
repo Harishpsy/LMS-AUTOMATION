@@ -74,8 +74,10 @@ function extractGroundTruth(filePath) {
       if (lines[k].startsWith('__TABLE_PLACEHOLDER_')) {
         tablesInQ.push(lines[k]);
       }
-      if (/^1\s*[\)\]]/.test(kClean)) {
-        firstOptIdx = k;
+      if (/^1\s*[\)\]\.]/.test(kClean)) {
+        if (/^1\s*[\)\]]/.test(kClean) || (k + 1 < ansIdx && /^2\s*[\)\]\.]/.test(lines[k + 1].replace(/\*\*/g, '').trim()))) {
+          firstOptIdx = k;
+        }
       }
       const qm = kClean.match(/^(\d{1,4})\.\s*(.+)/);
       if (qm) {
@@ -128,7 +130,12 @@ function extractGroundTruth(filePath) {
       if (nextQm && k > ansIdx + 1) {
         let hasOptAhead = false;
         for (let look = k + 1; look < Math.min(k + 15, nextBoundary); look++) {
-          if (/^1\s*[\)\]]/.test(lines[look].replace(/\*\*/g, '').trim())) {
+          const lookClean = lines[look].replace(/\*\*/g, '').trim();
+          if (/^1\s*[\)\]]/.test(lookClean)) {
+            hasOptAhead = true;
+            break;
+          }
+          if (/^1\s*\.\s+/.test(lookClean) && look + 1 < nextBoundary && /^2\s*[\)\]\.]/.test(lines[look + 1].replace(/\*\*/g, '').trim())) {
             hasOptAhead = true;
             break;
           }

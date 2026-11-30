@@ -504,18 +504,20 @@ function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
     if (isSectionHeader(kClean)) break;
     if (/^(Aspirant|Affairscloud:|GA Questions|Most Trusted)/i.test(kClean)) break;
 
+    const isDotOpt1 = /^1\s*\.\s+/.test(kClean) && k + 1 < Math.min(startIdx + 40, lines.length) && /^2\s*[\)\]\.]\s*/.test(lines[k + 1].replace(/\*\*/g, '').trim());
+
     // If another question start is encountered BEFORE finding options/answer, break out.
     // However, if we are already inside the options block (hasOption1 is true), options 2-5
     // might be formatted with dots (e.g. "2. Option"), so only break if number > 5.
     const qMatchAhead = kClean.match(/^(\d{1,3})\.\s*([A-Za-z\u0900-\u097F\d]|[\u201C\u201D"'])/);
-    if (qMatchAhead) {
+    if (qMatchAhead && !isDotOpt1) {
       const numAhead = parseInt(qMatchAhead[1], 10);
       if (!hasOption1 || numAhead > 5) {
         break;
       }
     }
 
-    if (/^1\s*[\)\]]\s*/.test(kClean)) {
+    if (/^1\s*[\)\]]\s*/.test(kClean) || isDotOpt1) {
       hasOption1 = true;
       optionsCount++;
     } else if (hasOption1 && /^[2-5]\s*[\)\]\.]\s*/.test(kClean)) {
@@ -591,6 +593,7 @@ async function parseDailySource(filePath) {
         const sLine = lines[i];
         const cleanSLine = sLine.replace(/\*\*/g, '').replace(/[\u2018\u2019\u201A\u201B\u2032\u2035`]/g, "'").trim();
         if (/^[1-5]\s*[\)\]]\s*/i.test(cleanSLine)) break; // Reached options
+        if (/^1\s*\.\s+/.test(cleanSLine) && i + 1 < lines.length && /^2\s*[\)\]\.]\s*/.test(lines[i + 1].replace(/\*\*/g, '').trim())) break;
         if (/^(?:Answer|उत्तर|आंसर|Ans)\s*[\u2010-\u2015\u2212\-\:–—]/i.test(cleanSLine)) break;
         if (isSectionHeader(cleanSLine)) break;
         if (statements.length === 0 && isRealQuestionAhead(lines, i, lastQNum)) break;
@@ -642,7 +645,7 @@ async function parseDailySource(filePath) {
         if (options.length >= 4 && isRealQuestionAhead(lines, i, lastQNum)) break;
 
         const optMatch = options.length === 0
-          ? cleanOptLine.match(/^1\s*[\)\]]\s*(.*)/)
+          ? (cleanOptLine.match(/^1\s*[\)\]]\s*(.*)/) || (i + 1 < lines.length && /^2\s*[\)\]\.]\s*/.test(lines[i + 1].replace(/\*\*/g, '').trim()) ? cleanOptLine.match(/^1\s*\.\s*(.*)/) : null))
           : cleanOptLine.match(/^([1-5])\s*[\)\]\.]\s*(.*)/);
         if (optMatch) {
           const num = parseInt(optMatch[1], 10);
