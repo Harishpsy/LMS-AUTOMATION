@@ -595,6 +595,11 @@ let latestGeneratedRun = {
   files: []
 };
 
+let latestWeeklyRun = {
+  timestamp: null,
+  files: []
+};
+
 function getGeneratedFileMeta(fp) {
   const stat = fs.existsSync(fp) ? fs.statSync(fp) : { size: 0, mtimeMs: Date.now() };
   const pdfFp = fp.replace(/\.docx$/i, '.pdf');
@@ -828,6 +833,7 @@ app.get('/api/pdf-gen/files', (req, res) => {
       weeklyTotalQuestions,
       quizDocSources,
       currentGenerated,
+      weeklyCurrentGenerated: (latestWeeklyRun.files || []).filter(f => f && f.path && fs.existsSync(f.path)),
       mode: latestGeneratedRun.mode || null,
       generated
     });
@@ -1073,8 +1079,7 @@ app.post('/api/pdf-gen/generate-weekly', async (req, res) => {
     }).then((generatedFiles) => {
       const docxFiles = generatedFiles.filter(f => typeof f === 'string' && f.endsWith('.docx'));
       const filesMeta = docxFiles.map(f => getGeneratedFileMeta(f));
-      latestGeneratedRun = {
-        mode: 'weekly',
+      latestWeeklyRun = {
         timestamp: Date.now(),
         files: filesMeta
       };
@@ -1120,8 +1125,8 @@ app.delete('/api/pdf-gen/delete', (req, res) => {
       deleted = true;
     }
 
-    if (Array.isArray(latestGeneratedRun.files)) {
-      latestGeneratedRun.files = latestGeneratedRun.files.filter(f => path.resolve(f.path) !== resolved);
+    if (Array.isArray(latestWeeklyRun.files)) {
+      latestWeeklyRun.files = latestWeeklyRun.files.filter(f => path.resolve(f.path) !== resolved);
     }
 
     res.json({ success: true, deleted });

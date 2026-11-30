@@ -87,8 +87,8 @@ export async function loadWeeklyFiles() {
     weeklyState.weeklySources = data.weeklySources || [];
     weeklyState.weeklyGroups = data.weeklyGroups || [];
     weeklyState.generatedWeekly = (data.generated && data.generated.weekly) || [];
-    if (data.mode === 'weekly' && Array.isArray(data.currentGenerated)) {
-      weeklyState.currentGenerated = data.currentGenerated;
+    if (Array.isArray(data.weeklyCurrentGenerated)) {
+      weeklyState.currentGenerated = data.weeklyCurrentGenerated;
     }
 
     renderSourceSelect();
