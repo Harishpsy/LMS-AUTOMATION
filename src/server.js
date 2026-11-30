@@ -22,7 +22,7 @@ const { ensureAuthenticatedSession, ensureValidSession, getSessionInfo, loginWit
 const { generateDailyQuiz, generateFromParsedQuiz } = require('./dailyPdfGenerator');
 const { generateMonthlyQuiz } = require('./monthlyPdfGenerator');
 const { generateModernDailyPdf } = require('./modernPdfGenerator');
-const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner } = require('./dailyBannerManager');
+const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner, makeBannerDefault, restoreOriginalBanner } = require('./dailyBannerManager');
 const { listSourceFiles, listGeneratedFiles, OUTPUT_DIR, getMonthFolder, parseDateFromFilename, organizeMonthlyFiles } = require('./quizParser');
 const { convertDocxToPdf } = require('./docxToPdf');
 const { testPdfLayout } = require('./automatedLayoutTester');
@@ -863,15 +863,37 @@ app.post('/api/pdf-gen/daily-banners/:slotId', (req, res) => {
 });
 
 /**
+ * POST /api/pdf-gen/daily-banners/:slotId/make-default
+ * Promotes the current custom banner image to become the permanent default
+ */
+app.post('/api/pdf-gen/daily-banners/:slotId/make-default', (req, res) => {
+  try {
+    const banner = makeBannerDefault(req.params.slotId);
+    broadcastEvent({
+      type: 'pdf-gen-log',
+      message: `⭐ Saved Daily promotion banner (${banner.label}) as default`
+    });
+    res.json({ success: true, banner });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/**
  * DELETE /api/pdf-gen/daily-banners/:slotId
- * Resets a Daily PDF promotion banner back to the original default image
+ * Resets a custom banner back to default, or restores original default when ?original=1
  */
 app.delete('/api/pdf-gen/daily-banners/:slotId', (req, res) => {
   try {
-    const banner = resetBanner(req.params.slotId);
+    const restoreOrig = req.query.original === '1' || req.query.original === 'true';
+    const banner = restoreOrig
+      ? restoreOriginalBanner(req.params.slotId)
+      : resetBanner(req.params.slotId);
     broadcastEvent({
       type: 'pdf-gen-log',
-      message: `↺ Reset Daily promotion banner (${banner.label}) to default`
+      message: restoreOrig
+        ? `↺ Restored original AffairsCloud banner (${banner.label})`
+        : `↺ Reset Daily promotion banner (${banner.label}) to default`
     });
     res.json({ success: true, banner });
   } catch (err) {
@@ -954,7 +976,7 @@ app.post('/api/pdf-gen/generate-daily-modern', async (req, res) => {
       delete require.cache[require.resolve('./modernPdfPaginate')];
     } catch {}
     const { generateModernDailyPdf } = require('./modernPdfGenerator');
-const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner } = require('./dailyBannerManager');
+const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner, makeBannerDefault, restoreOriginalBanner } = require('./dailyBannerManager');
     const pdfPath = await generateModernDailyPdf(resolvedPath, (event) => {
       broadcastEvent({ type: 'pdf-gen-log', ...event });
     });

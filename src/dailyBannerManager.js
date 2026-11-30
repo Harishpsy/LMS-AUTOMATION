@@ -1,9 +1,13 @@
 const fs = require('fs');
 const path = require('path');
+const AdmZip = require('adm-zip');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const DEFAULT_IMAGES_DIR = path.join(ROOT_DIR, 'Templates', 'Daily', 'extracted_assets', 'images');
+const ORIGINAL_IMAGES_DIR = path.join(ROOT_DIR, 'Templates', 'Daily', 'extracted_assets', 'originals');
 const CUSTOM_BANNERS_DIR = path.join(ROOT_DIR, 'Templates', 'Daily', 'custom_banners');
+const PROMOTED_META_PATH = path.join(CUSTOM_BANNERS_DIR, 'promoted.json');
+const SAMPLE_TEMPLATE_DOCX = path.join(ROOT_DIR, 'Templates', 'Daily', 'Current Affairs Q&A PDF November 7,8&9 2026 by Affairscloud.docx');
 
 const ALLOWED_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
 
@@ -50,6 +54,15 @@ const DAILY_BANNER_SLOTS = [
     defaultAlt: ['image8.jpg', 'image8.png'],
     templateMedia: 'media/image8.jpeg',
     rId: 'rId27'
+  },
+  {
+    id: 'lastPage',
+    index: 4,
+    label: 'Last Page (Back Cover)',
+    defaultFile: 'image9.png',
+    defaultAlt: ['image9.jpg', 'image9.jpeg'],
+    templateMedia: 'media/image9.png',
+    rId: 'rId29'
   }
 ];
 
@@ -84,15 +97,32 @@ function findDefaultBannerFile(slot) {
   return null;
 }
 
+function readPromotedMap() {
+  try {
+    if (fs.existsSync(PROMOTED_META_PATH)) {
+      return JSON.parse(fs.readFileSync(PROMOTED_META_PATH, 'utf-8')) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function writePromotedMap(map) {
+  if (!fs.existsSync(CUSTOM_BANNERS_DIR)) {
+    fs.mkdirSync(CUSTOM_BANNERS_DIR, { recursive: true });
+  }
+  fs.writeFileSync(PROMOTED_META_PATH, JSON.stringify(map, null, 2), 'utf-8');
+}
+
 function resolveBannerFile(slotId) {
   const slot = getBannerSlot(slotId);
   const custom = findCustomBannerFile(slot.id);
   if (custom) {
-    return { ...custom, isCustom: true, slot };
+    return { ...custom, isCustom: true, isPromotedDefault: false, slot };
   }
   const def = findDefaultBannerFile(slot);
   if (def) {
-    return { ...def, isCustom: false, slot };
+    const promoted = readPromotedMap();
+    return { ...def, isCustom: false, isPromotedDefault: Boolean(promoted[slot.id]), slot };
   }
   return null;
 }
@@ -106,6 +136,7 @@ function listDailyBanners() {
       index: slot.index,
       label: slot.label,
       isCustom: resolved ? resolved.isCustom : false,
+      isPromotedDefault: resolved ? resolved.isPromotedDefault : false,
       exists: Boolean(resolved),
       fileName: resolved ? path.basename(resolved.filePath) : '',
       mime: resolved ? resolved.mime : '',
@@ -157,6 +188,98 @@ function resetBanner(slotId) {
   return listDailyBanners().find(b => b.id === slot.id);
 }
 
+function findOriginalBackupFile(slot) {
+  if (!fs.existsSync(ORIGINAL_IMAGES_DIR)) return null;
+  for (const name of [slot.defaultFile, ...(slot.defaultAlt || [])]) {
+    const p = path.join(ORIGINAL_IMAGES_DIR, name);
+    if (fs.existsSync(p)) return { filePath: p, fileName: name };
+  }
+  return null;
+}
+
+function makeBannerDefault(slotId) {
+  const slot = getBannerSlot(slotId);
+  const custom = findCustomBannerFile(slot.id);
+  if (!custom) {
+    throw new Error(`No custom image found for ${slot.label} to make default.`);
+  }
+
+  if (!fs.existsSync(DEFAULT_IMAGES_DIR)) {
+    fs.mkdirSync(DEFAULT_IMAGES_DIR, { recursive: true });
+  }
+
+  // Backup original default once before overwriting
+  if (!findOriginalBackupFile(slot)) {
+    const currentDef = findDefaultBannerFile(slot);
+    if (currentDef) {
+      if (!fs.existsSync(ORIGINAL_IMAGES_DIR)) {
+        fs.mkdirSync(ORIGINAL_IMAGES_DIR, { recursive: true });
+      }
+      fs.copyFileSync(currentDef.filePath, path.join(ORIGINAL_IMAGES_DIR, path.basename(currentDef.filePath)));
+    }
+  }
+
+  const baseName = path.basename(slot.defaultFile, path.extname(slot.defaultFile));
+  for (const oldName of [slot.defaultFile, ...(slot.defaultAlt || [])]) {
+    const oldPath = path.join(DEFAULT_IMAGES_DIR, oldName);
+    if (fs.existsSync(oldPath)) {
+      fs.unlinkSync(oldPath);
+    }
+  }
+
+  const newDefaultPath = path.join(DEFAULT_IMAGES_DIR, `${baseName}${custom.ext}`);
+  fs.copyFileSync(custom.filePath, newDefaultPath);
+  removeCustomBannerFiles(slot.id);
+
+  const promoted = readPromotedMap();
+  promoted[slot.id] = true;
+  writePromotedMap(promoted);
+
+  return listDailyBanners().find(b => b.id === slot.id);
+}
+
+function restoreOriginalBanner(slotId) {
+  const slot = getBannerSlot(slotId);
+  const orig = findOriginalBackupFile(slot);
+
+  if (!fs.existsSync(DEFAULT_IMAGES_DIR)) {
+    fs.mkdirSync(DEFAULT_IMAGES_DIR, { recursive: true });
+  }
+  for (const oldName of [slot.defaultFile, ...(slot.defaultAlt || [])]) {
+    const oldPath = path.join(DEFAULT_IMAGES_DIR, oldName);
+    if (fs.existsSync(oldPath)) {
+      fs.unlinkSync(oldPath);
+    }
+  }
+
+  if (orig) {
+    fs.copyFileSync(orig.filePath, path.join(DEFAULT_IMAGES_DIR, orig.fileName));
+  } else if (fs.existsSync(SAMPLE_TEMPLATE_DOCX)) {
+    // Fallback: extract untouched original directly from the sample template DOCX
+    const zip = new AdmZip(SAMPLE_TEMPLATE_DOCX);
+    const entry = zip.getEntry(`word/${slot.templateMedia}`);
+    if (!entry) {
+      throw new Error(`Original backup not found for ${slot.label}.`);
+    }
+    const buf = entry.getData();
+    fs.writeFileSync(path.join(DEFAULT_IMAGES_DIR, slot.defaultFile), buf);
+    if (!fs.existsSync(ORIGINAL_IMAGES_DIR)) {
+      fs.mkdirSync(ORIGINAL_IMAGES_DIR, { recursive: true });
+    }
+    fs.writeFileSync(path.join(ORIGINAL_IMAGES_DIR, slot.defaultFile), buf);
+  } else {
+    throw new Error(`Original backup not found for ${slot.label}.`);
+  }
+
+  removeCustomBannerFiles(slot.id);
+
+  const promoted = readPromotedMap();
+  delete promoted[slot.id];
+  writePromotedMap(promoted);
+
+  return listDailyBanners().find(b => b.id === slot.id);
+}
+
 /**
  * Applies any custom promotion banners into an in-memory AdmZip of the Daily DOCX template.
  */
@@ -168,7 +291,7 @@ function applyCustomBannersToDocxZip(zip) {
 
   for (const slot of DAILY_BANNER_SLOTS) {
     const resolved = resolveBannerFile(slot.id);
-    if (!resolved || !resolved.isCustom) continue;
+    if (!resolved || (!resolved.isCustom && !resolved.isPromotedDefault)) continue;
 
     const imgBuf = fs.readFileSync(resolved.filePath);
     const customMediaRel = `media/custom_${slot.id}${resolved.ext}`;
@@ -218,5 +341,7 @@ module.exports = {
   getBannerDataUri,
   replaceBanner,
   resetBanner,
+  makeBannerDefault,
+  restoreOriginalBanner,
   applyCustomBannersToDocxZip
 };

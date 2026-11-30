@@ -35,7 +35,7 @@ const {
 } = require('./quizParser');
 const { verifyQuizIntegrity } = require('./agents/questionVerifier');
 const { convertDocxToPdf } = require('./docxToPdf');
-const { getBannerDataUri } = require('./dailyBannerManager');
+const { getBannerDataUri, resolveBannerFile } = require('./dailyBannerManager');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const BASE_TEMPLATE = path.join(
@@ -968,6 +968,41 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
 
   // Closing Pages: Aspirant Queries & Back Cover (already batch-copied above)
   finalDoc.addPage(aspPage);
+
+  // If user replaced Last Page (Back Cover) image, swap it onto backCoverPage cleanly
+  const customLastPage = resolveBannerFile('lastPage');
+  if (customLastPage && (customLastPage.isCustom || customLastPage.isPromotedDefault)) {
+    stripTemplateBodyStream(backCoverPage);
+    // Cover any non-MCID body image stream on backCoverPage by painting white over the body area
+    backCoverPage.drawRectangle({
+      x: 26,
+      y: 34,
+      width: 543,
+      height: 736,
+      color: rgb(1, 1, 1),
+    });
+    const imgBytes = fs.readFileSync(customLastPage.filePath);
+    const embeddedImg = customLastPage.ext === '.png'
+      ? await finalDoc.embedPng(imgBytes)
+      : (customLastPage.ext === '.jpg' || customLastPage.ext === '.jpeg')
+        ? await finalDoc.embedJpg(imgBytes)
+        : null;
+    if (embeddedImg) {
+      const boxX = 28;
+      const boxY = 38;
+      const boxW = 539;
+      const boxH = 730;
+      const scale = Math.min(boxW / embeddedImg.width, boxH / embeddedImg.height);
+      const drawW = embeddedImg.width * scale;
+      const drawH = embeddedImg.height * scale;
+      backCoverPage.drawImage(embeddedImg, {
+        x: boxX + (boxW - drawW) / 2,
+        y: boxY + (boxH - drawH) / 2,
+        width: drawW,
+        height: drawH
+      });
+    }
+  }
   finalDoc.addPage(backCoverPage);
 
   // 5. Dynamically patch page number on the Aspirant Queries page

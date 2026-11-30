@@ -1192,18 +1192,22 @@ function renderDailyBanners(banners) {
         <span style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${badgeText}</span>
       </div>
       ${previewHtml}
-      <div style="display:flex; gap:6px; align-items:center;">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary btn-replace-banner" style="flex:1; font-size:11px; padding:5px 8px; font-weight:600;">
           🔄 Replace
         </button>
-        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-reset-banner" style="font-size:11px; padding:5px 8px;" title="Restore original default banner">↺ Reset</button>` : ''}
+        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-make-default-banner" style="font-size:11px; padding:5px 8px; border-color:rgba(16,185,129,0.45); color:#34d399;" title="Save this image as the new default">⭐ Make Default</button>` : ''}
+        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-reset-banner" style="font-size:11px; padding:5px 8px;" title="Restore previous default banner">↺ Reset</button>` : ''}
+        ${!b.isCustom && b.isPromotedDefault ? `<button type="button" class="btn btn-secondary btn-restore-original-banner" style="font-size:11px; padding:5px 8px; border-color:rgba(245,158,11,0.45); color:#fbbf24;" title="Restore original AffairsCloud banner">↺ Restore Original</button>` : ''}
         <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" class="hidden-file-input banner-file-input" />
       </div>
     `;
 
     const replaceBtn = card.querySelector('.btn-replace-banner');
     const fileInput = card.querySelector('.banner-file-input');
+    const makeDefaultBtn = card.querySelector('.btn-make-default-banner');
     const resetBtn = card.querySelector('.btn-reset-banner');
+    const restoreOrigBtn = card.querySelector('.btn-restore-original-banner');
 
     if (replaceBtn && fileInput) {
       replaceBtn.addEventListener('click', () => fileInput.click());
@@ -1218,6 +1222,34 @@ function renderDailyBanners(banners) {
           showError('Banner Replace Failed', err.message);
         } finally {
           fileInput.value = '';
+        }
+      });
+    }
+
+    if (makeDefaultBtn) {
+      makeDefaultBtn.addEventListener('click', async () => {
+        makeDefaultBtn.disabled = true;
+        makeDefaultBtn.innerText = '⏳';
+        try {
+          await makeDailyBannerDefault(b.id);
+        } catch (err) {
+          showError('Make Default Failed', err.message);
+          makeDefaultBtn.disabled = false;
+          makeDefaultBtn.innerText = '⭐ Make Default';
+        }
+      });
+    }
+
+    if (restoreOrigBtn) {
+      restoreOrigBtn.addEventListener('click', async () => {
+        restoreOrigBtn.disabled = true;
+        restoreOrigBtn.innerText = '⏳';
+        try {
+          await resetDailyBanner(b.id, { original: true });
+        } catch (err) {
+          showError('Restore Original Failed', err.message);
+          restoreOrigBtn.disabled = false;
+          restoreOrigBtn.innerText = '↺ Restore Original';
         }
       });
     }
@@ -1253,12 +1285,28 @@ async function replaceDailyBanner(slotId, file) {
   await loadDailyBanners();
 }
 
-async function resetDailyBanner(slotId) {
-  const res = await fetch(`/api/pdf-gen/daily-banners/${encodeURIComponent(slotId)}`, {
+async function makeDailyBannerDefault(slotId) {
+  const res = await fetch(`/api/pdf-gen/daily-banners/${encodeURIComponent(slotId)}/make-default`, {
+    method: 'POST'
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Failed to make banner default');
+  appendLog(`⭐ Saved promotion banner as default: ${result.banner.label}`, 'success');
+  await loadDailyBanners();
+}
+
+async function resetDailyBanner(slotId, { original = false } = {}) {
+  const qs = original ? '?original=1' : '';
+  const res = await fetch(`/api/pdf-gen/daily-banners/${encodeURIComponent(slotId)}${qs}`, {
     method: 'DELETE'
   });
   const result = await res.json();
   if (!res.ok) throw new Error(result.error || 'Failed to reset banner');
-  appendLog(`↺ Restored default promotion banner: ${result.banner.label}`, 'info');
+  appendLog(
+    original
+      ? `↺ Restored original promotion banner: ${result.banner.label}`
+      : `↺ Restored default promotion banner: ${result.banner.label}`,
+    'info'
+  );
   await loadDailyBanners();
 }
