@@ -171,32 +171,30 @@
             </button>
           </div>
 
-          <div style="padding: 16px; background: rgba(14, 165, 233, 0.05); border-radius: var(--radius-md); border: 1px solid rgba(14, 165, 233, 0.25);">
-            <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
-              <div class="select-group" style="flex: 2; min-width: 280px;">
+          <div style="padding: 18px; background: rgba(14, 165, 233, 0.05); border-radius: var(--radius-md); border: 1px solid rgba(14, 165, 233, 0.25);">
+            <div style="display: grid; grid-template-columns: minmax(260px, 2fr) minmax(200px, 1fr); gap: 16px; align-items: end;">
+              <div class="select-group" style="margin: 0;">
                 <label for="weeklySourceSelect">Source from <code>Uploaded Documents/Weekly</code>:</label>
                 <select id="weeklySourceSelect" class="styled-select">
                   <option value="">Loading weekly source files...</option>
                 </select>
               </div>
 
-              <div class="input-field" style="flex: 1; min-width: 200px;">
+              <div class="input-field" style="margin: 0;">
                 <label for="weeklyLabelInput">Week &amp; Month Label:</label>
                 <input type="text" id="weeklyLabelInput" value="November 2026 - 3rd Week" placeholder="e.g. November 2026 - 3rd Week">
               </div>
+            </div>
 
-              <div>
-                <button id="btnGenerateWeeklyDoc" class="btn btn-primary" style="height: 42px; font-weight: 600;">
-                  📅 Generate Weekly Topic-Wise (DOCX)
-                </button>
-              </div>
+            <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(14, 165, 233, 0.15);">
+              <button id="btnQuickWeeklyUpload" type="button" class="btn btn-secondary" style="height: 42px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;" title="Upload .docx file(s) to Uploaded Documents/Weekly">
+                📤 Upload to Weekly Folder
+              </button>
+              <input type="file" id="quickWeeklyFileInput" accept=".docx" multiple class="hidden-file-input">
 
-              <div>
-                <button id="btnQuickWeeklyUpload" type="button" class="btn btn-secondary" style="height: 42px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;" title="Upload .docx file(s) to Uploaded Documents/Weekly">
-                  📤 Upload to Weekly Folder
-                </button>
-                <input type="file" id="quickWeeklyFileInput" accept=".docx" multiple class="hidden-file-input">
-              </div>
+              <button id="btnGenerateWeeklyDoc" class="btn btn-primary" style="height: 42px; font-weight: 600;">
+                📅 Generate Weekly Topic-Wise (DOCX)
+              </button>
             </div>
 
             <!-- Live Preparing / Status Notification Banner -->

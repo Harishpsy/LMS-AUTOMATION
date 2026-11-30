@@ -38,6 +38,7 @@ const KNOWN_CONTENT_TOPICS = new Set([
   'VISITS',
   'BANKING AND FINANCE',
   'BANKING & FINANCE',
+  'BANKING & FINANCIAL',
   'ECONOMY AND BUSINESS',
   'ECONOMY & BUSINESS',
   "MOU'S AND AGREEMENTS",
@@ -46,6 +47,7 @@ const KNOWN_CONTENT_TOPICS = new Set([
   'APPOINTMENTS & RESIGNATIONS',
   'AWARDS AND RECOGNITIONS',
   'AWARDS & RECOGNITIONS',
+  'AWARDS & RECOGNITION',
   'SUMMITS, CONFERENCES',
   'COMMITTEE AND MEETING',
   'INDEX',
@@ -95,9 +97,18 @@ class HyperlinkRegistry {
   }
 }
 
+function decodeXmlEntities(str) {
+  return String(str)
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
 function getParagraphText(pXml) {
   const textMatches = pXml.match(/<w:t(?:\s+[^>]*)?>([^<]*)<\/w:t>/g) || [];
-  return textMatches.map(t => t.replace(/<[^>]+>/g, '')).join('').trim();
+  return decodeXmlEntities(textMatches.map(t => t.replace(/<[^>]+>/g, '')).join('')).trim();
 }
 
 /**
@@ -322,7 +333,7 @@ function extractWeeklyContentFromFiles(filePaths, hyperlinkRegistry, { includeDe
         const t = blk.text;
         if (/Please Let us Know your Feedback/i.test(t)) continue;
 
-        const topic = !blk.isTable ? isTopicTitle(t) : null;
+        const topic = isTopicTitle(t || (blk.isTable && !blk.xml.includes('<w:drawing>') ? getParagraphText(blk.xml) : ''));
         if (topic) {
           currentTopic = topic;
           if (!targetMap[currentTopic]) targetMap[currentTopic] = [];
@@ -367,17 +378,55 @@ function sortTopicKeys(keys) {
   });
 }
 
-function renumberHandwrittenBlocks(blockXmls) {
+function buildWeeklyHandwrittenTopicHeaderXml(title, isFirst = false) {
+  const before = isFirst ? 0 : 240;
+  return `<w:p><w:pPr><w:keepNext/><w:spacing w:before="${before}" w:after="100" w:line="240" w:lineRule="auto"/><w:jc w:val="left"/><w:rPr><w:rFonts w:ascii="Segoe Print" w:eastAsia="Times New Roman" w:hAnsi="Segoe Print" w:cs="Times New Roman"/><w:b/><w:bCs/><w:color w:val="FF0000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Segoe Print" w:eastAsia="Times New Roman" w:hAnsi="Segoe Print" w:cs="Times New Roman"/><w:b/><w:bCs/><w:color w:val="FF0000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr><w:t>${escapeXml(title)}</w:t></w:r></w:p>`;
+}
+
+function buildHandwrittenItemNumberXml(numLabel, spaceBefore = 160) {
+  return `<w:p><w:pPr><w:keepNext/><w:spacing w:before="${spaceBefore}" w:after="40" w:line="240" w:lineRule="auto"/><w:jc w:val="left"/><w:rPr><w:rFonts w:ascii="Segoe Print" w:eastAsia="Times New Roman" w:hAnsi="Segoe Print" w:cs="Calibri"/><w:b/><w:bCs/><w:color w:val="ED7D31"/><w:lang w:val="en-US" w:eastAsia="en-IN"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Segoe Print" w:eastAsia="Times New Roman" w:hAnsi="Segoe Print" w:cs="Calibri"/><w:b/><w:bCs/><w:color w:val="ED7D31"/><w:lang w:val="en-US" w:eastAsia="en-IN"/></w:rPr><w:t>${escapeXml(numLabel)}</w:t></w:r></w:p>`;
+}
+
+function cleanAndRenumberHandwrittenBlocks(blockXmls) {
   let itemNum = 1;
-  return blockXmls.map(xml => {
-    if (!xml.startsWith('<w:p')) return xml;
-    const text = getParagraphText(xml);
-    if (/^\d+\)$/.test(text)) {
-      const nextNum = `${itemNum++})`;
-      return xml.replace(/(<w:t[^>]*>)\s*\d+\)\s*(<\/w:t>)/, `$1${nextNum}$2`);
+  const cleaned = [];
+
+  for (let xml of blockXmls) {
+    if (xml.startsWith('<w:p')) {
+      const hasMedia = xml.includes('<w:drawing>') || xml.includes('<w:pict>') || xml.includes('<w:object>');
+      const text = getParagraphText(xml);
+
+      // Skip empty spacer paragraphs and standalone page breaks
+      if (!hasMedia && !text) continue;
+
+      // Remove inherited lastRenderedPageBreak / hard page breaks that cause blank gaps
+      xml = xml.replace(/<w:lastRenderedPageBreak\/>/g, '');
+      xml = xml.replace(/<w:br\s+w:type="page"\s*\/>/g, '');
+
+      if (hasMedia && /^\d+\)$/.test(text)) {
+        // Image and item number (e.g. "2)") were in the same paragraph:
+        // emit the renumbered item number BEFORE the image paragraph.
+        const nextNum = `${itemNum++})`;
+        const spaceBefore = itemNum === 2 ? 40 : 160;
+        cleaned.push(buildHandwrittenItemNumberXml(nextNum, spaceBefore));
+
+        // Remove the number text from the image paragraph so it doesn't appear below the image
+        const imgOnlyXml = xml.replace(/<w:t(?:\s+[^>]*)?>\s*\d+\)\s*<\/w:t>/g, '');
+        cleaned.push(imgOnlyXml);
+        continue;
+      }
+
+      if (/^\d+\)$/.test(text)) {
+        const nextNum = `${itemNum++})`;
+        const spaceBefore = itemNum === 2 ? 40 : 160;
+        cleaned.push(buildHandwrittenItemNumberXml(nextNum, spaceBefore));
+        continue;
+      }
     }
-    return xml;
-  });
+    cleaned.push(xml);
+  }
+
+  return cleaned;
 }
 
 /**
@@ -479,12 +528,12 @@ function injectWeeklyContentIntoTemplate({
     throw new Error('Could not locate content boundaries in Weekly template DOCX.');
   }
 
-  // 4. Build consolidated HandWritten Notes XML (renumbered 1..N per topic)
+  // 4. Build consolidated HandWritten Notes XML (left-aligned Segoe Print headers, clean spacing, renumbered 1..N per topic)
   let bodyXml = '';
-  for (const topic of hwTopics) {
-    bodyXml += buildSectionHeaderXml(topic, 300, 140, 36);
-    bodyXml += renumberHandwrittenBlocks(hwByTopic[topic]).join('');
-  }
+  hwTopics.forEach((topic, idx) => {
+    bodyXml += buildWeeklyHandwrittenTopicHeaderXml(topic, idx === 0);
+    bodyXml += cleanAndRenumberHandwrittenBlocks(hwByTopic[topic]).join('');
+  });
 
   if (dcTopics.length > 0) {
     bodyXml += '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>';
