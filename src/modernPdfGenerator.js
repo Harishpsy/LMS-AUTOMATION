@@ -211,18 +211,18 @@ function buildTransparentOverlayHtml({ questions, dateString, isHindi, tableMap 
           }
 
           const isBullet = /^(?:●|•|▪|▶|∙|-(?!\*))\s*/.test(line);
-          const subMatch = line.match(/^(\*{0,2}[^:\n]{2,45}:\*{0,2}\s*)(.*)$/);
+          const content = isBullet ? line.replace(/^(?:●|•|▪|▶|∙|-(?!\*))\s*/, '').trim() : line;
+          const subMatch = content.match(/^(\*{0,2}[^:\n]{2,45}:\s*\*{0,2}\s*)(.*)$/);
 
           if (isBullet || subMatch) {
             if (!inUl) { srcHtml += `<ul>`; inUl = true; }
-            let content = line;
-            if (isBullet) {
-              content = line.replace(/^(?:●|•|▪|▶|∙|-(?!\*))\s*/, '').trim();
-            }
-            if (subMatch && !isBullet) {
+            if (subMatch) {
               const title = subMatch[1].replace(/\*\*/g, '').trim();
-              const body = subMatch[2].trim();
-              srcHtml += `<li><b>${esc(title)}</b> ${inline(body)}</li>`;
+              let body = subMatch[2].trim();
+              if (((subMatch[1].match(/\*\*/g) || []).length % 2) === 1 && body) {
+                body = '**' + body;
+              }
+              srcHtml += `<li><b class="sub-title">${esc(title)}</b>${body ? ' ' + inline(body) : ''}</li>`;
             } else {
               srcHtml += `<li>${inline(content)}</li>`;
             }

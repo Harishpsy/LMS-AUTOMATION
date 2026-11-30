@@ -701,15 +701,15 @@ async function parseDailySource(filePath) {
         if (isRealQuestionAhead(lines, i, lastQNum)) break;
         if (/^(Aspirant|Affairscloud:|GA Questions|Most Trusted)/i.test(cleanNext)) break;
 
-        const tm = cleanNext.match(/(?:Topic(?:\s*Name)?|विषय)\s*[-–:]\s*(.+)/i);
+        const tm = cleanNext.match(/^(?:Topic(?:\s*Name)?|विषय)\s*[-–:]\s*(.*)$/i);
         if (tm) {
-          topicFromDoc = tm[1].trim();
+          if (tm[1].trim()) topicFromDoc = tm[1].trim();
           i++;
           continue;
         }
-        const dm = cleanNext.match(/(?:Difficulty(?:\s*level)?|कठिनाई)\s*[-–:]\s*(.+)/i);
+        const dm = cleanNext.match(/^(?:Difficulty(?:\s*level)?|कठिनाई)\s*[-–:]\s*(.*)$/i);
         if (dm) {
-          difficultyFromDoc = dm[1].trim();
+          if (dm[1].trim()) difficultyFromDoc = dm[1].trim();
           i++;
           continue;
         }
