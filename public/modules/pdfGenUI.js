@@ -55,6 +55,8 @@ export function initPdfGenerator(options = {}) {
     btnExportParsedPdf.addEventListener('click', onExportParsed);
   }
 
+  initDailyBanners();
+
   // ── Source Tabs (Workspace Folder vs Upload from Computer) ──
   const tabGenFolder = document.getElementById('tabGenFolder');
   const tabGenUpload = document.getElementById('tabGenUpload');
@@ -1130,4 +1132,133 @@ async function onExportParsed() {
 function escapeHtml(str) {
   if (!str) return '';
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ── Daily Promotion Banners Management ──
+
+function initDailyBanners() {
+  const btnToggle = document.getElementById('btnToggleDailyBanners');
+  const grid = document.getElementById('dailyBannersGrid');
+  if (btnToggle && grid) {
+    btnToggle.addEventListener('click', () => {
+      const hidden = grid.classList.toggle('hidden');
+      btnToggle.innerText = hidden ? '▼ Show' : '▲ Hide';
+    });
+  }
+  loadDailyBanners();
+}
+
+async function loadDailyBanners() {
+  const grid = document.getElementById('dailyBannersGrid');
+  if (!grid) return;
+
+  try {
+    const res = await fetch('/api/pdf-gen/daily-banners');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load banners');
+    renderDailyBanners(data.banners || []);
+  } catch (err) {
+    grid.innerHTML = `<div style="font-size:12px; color:#f87171;">Could not load promotion banners: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderDailyBanners(banners) {
+  const grid = document.getElementById('dailyBannersGrid');
+  if (!grid) return;
+
+  if (!banners.length) {
+    grid.innerHTML = '<div style="font-size:12px; color:var(--text-muted);">No promotion banners configured.</div>';
+    return;
+  }
+
+  grid.innerHTML = '';
+  banners.forEach((b) => {
+    const card = document.createElement('div');
+    card.style.cssText = 'background:rgba(15, 23, 42, 0.55); border:1px solid rgba(148, 163, 184, 0.2); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:8px;';
+
+    const badgeBg = b.isCustom ? 'rgba(16, 185, 129, 0.18)' : 'rgba(59, 130, 246, 0.16)';
+    const badgeColor = b.isCustom ? '#34d399' : '#60a5fa';
+    const badgeText = b.isCustom ? 'Custom' : 'Default';
+
+    const previewHtml = b.previewUrl
+      ? `<a href="${b.previewUrl}" target="_blank" title="Click to view full banner image" style="display:flex; align-items:center; justify-content:center; height:110px; background:rgba(2, 6, 23, 0.65); border-radius:6px; overflow:hidden; border:1px solid rgba(148, 163, 184, 0.15);">
+           <img src="${b.previewUrl}" alt="${escapeHtml(b.label)}" style="max-width:100%; max-height:100%; object-fit:contain; display:block;" />
+         </a>`
+      : `<div style="display:flex; align-items:center; justify-content:center; height:110px; background:rgba(2, 6, 23, 0.65); border-radius:6px; font-size:11px; color:var(--text-muted);">No image</div>`;
+
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+        <span style="font-size:12px; font-weight:600; color:var(--text-primary);">${escapeHtml(b.label)}</span>
+        <span style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${badgeText}</span>
+      </div>
+      ${previewHtml}
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn btn-secondary btn-replace-banner" style="flex:1; font-size:11px; padding:5px 8px; font-weight:600;">
+          🔄 Replace
+        </button>
+        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-reset-banner" style="font-size:11px; padding:5px 8px;" title="Restore original default banner">↺ Reset</button>` : ''}
+        <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" class="hidden-file-input banner-file-input" />
+      </div>
+    `;
+
+    const replaceBtn = card.querySelector('.btn-replace-banner');
+    const fileInput = card.querySelector('.banner-file-input');
+    const resetBtn = card.querySelector('.btn-reset-banner');
+
+    if (replaceBtn && fileInput) {
+      replaceBtn.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        replaceBtn.disabled = true;
+        replaceBtn.innerText = '⏳ Saving...';
+        try {
+          await replaceDailyBanner(b.id, file);
+        } catch (err) {
+          showError('Banner Replace Failed', err.message);
+        } finally {
+          fileInput.value = '';
+        }
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', async () => {
+        resetBtn.disabled = true;
+        resetBtn.innerText = '⏳';
+        try {
+          await resetDailyBanner(b.id);
+        } catch (err) {
+          showError('Banner Reset Failed', err.message);
+          resetBtn.disabled = false;
+          resetBtn.innerText = '↺ Reset';
+        }
+      });
+    }
+
+    grid.appendChild(card);
+  });
+}
+
+async function replaceDailyBanner(slotId, file) {
+  const formData = new FormData();
+  formData.append('bannerImage', file);
+  const res = await fetch(`/api/pdf-gen/daily-banners/${encodeURIComponent(slotId)}`, {
+    method: 'POST',
+    body: formData
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Failed to replace banner');
+  appendLog(`🖼️ Updated promotion banner: ${result.banner.label} (${file.name})`, 'success');
+  await loadDailyBanners();
+}
+
+async function resetDailyBanner(slotId) {
+  const res = await fetch(`/api/pdf-gen/daily-banners/${encodeURIComponent(slotId)}`, {
+    method: 'DELETE'
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Failed to reset banner');
+  appendLog(`↺ Restored default promotion banner: ${result.banner.label}`, 'info');
+  await loadDailyBanners();
 }

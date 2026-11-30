@@ -34,6 +34,7 @@ const {
 } = require('./quizParser');
 const { verifyQuizIntegrity } = require('./agents/questionVerifier');
 const { convertDocxToPdf } = require('./docxToPdf');
+const { getBannerDataUri } = require('./dailyBannerManager');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const BASE_TEMPLATE = path.join(
@@ -96,14 +97,7 @@ function tableXmlToHtml(xml) {
 }
 
 function getBannerDataUris() {
-  const bannerDir = path.join(ROOT_DIR, 'Templates', 'Daily', 'extracted_assets', 'images');
-  return ['image5.jpg', 'image6.jpeg', 'image7.jpeg'].map(f => {
-    const p = path.join(bannerDir, f);
-    if (!fs.existsSync(p)) return '';
-    const ext = path.extname(f).slice(1).toLowerCase();
-    const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
-    return `data:${mime};base64,${fs.readFileSync(p).toString('base64')}`;
-  });
+  return ['banner1', 'banner2', 'banner3'].map(id => getBannerDataUri(id));
 }
 
 function getQrCodeDataUri() {
@@ -115,16 +109,7 @@ function getQrCodeDataUri() {
 }
 
 function getClosingBannerDataUri() {
-  const bannerDir = path.join(ROOT_DIR, 'Templates', 'Daily', 'extracted_assets', 'images');
-  for (const f of ['image8.jpeg', 'image8.jpg', 'image8.png']) {
-    const p = path.join(bannerDir, f);
-    if (fs.existsSync(p)) {
-      const ext = path.extname(f).slice(1).toLowerCase();
-      const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
-      return `data:${mime};base64,${fs.readFileSync(p).toString('base64')}`;
-    }
-  }
-  return '';
+  return getBannerDataUri('closing');
 }
 
 function buildTransparentOverlayHtml({ questions, dateString, isHindi, tableMap }) {

@@ -41,5 +41,45 @@ export function initTheme() {
       applyTheme(newTheme);
     });
   }
+
+  const btnRestartServer = document.getElementById('btnRestartServer');
+  if (btnRestartServer && !btnRestartServer.dataset.bound) {
+    btnRestartServer.dataset.bound = '1';
+    btnRestartServer.addEventListener('click', onRestartServer);
+  }
+}
+
+async function onRestartServer() {
+  const btn = document.getElementById('btnRestartServer');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = '⏳ Restarting...';
+  }
+
+  try {
+    await fetch('/api/server/restart', { method: 'POST' });
+  } catch {
+    // Connection may close immediately as the server exits
+  }
+
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 500));
+    try {
+      const ping = await fetch('/api/pdf-gen/daily-banners', { cache: 'no-store' });
+      if (ping.ok) {
+        window.location.reload();
+        return;
+      }
+    } catch {
+      // Still restarting
+    }
+  }
+
+  alert('Server did not respond within 15 seconds. Please check the terminal.');
+  if (btn) {
+    btn.disabled = false;
+    btn.innerText = '🔁 Restart Server';
+  }
 }
 

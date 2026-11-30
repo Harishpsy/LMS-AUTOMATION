@@ -11,6 +11,7 @@ process.on('unhandledRejection', (reason, promise) => {
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const multer = require('multer');
 const { chromium } = require('playwright');
 const { launchChromium, newStealthContext } = require('./browserLauncher');
@@ -21,6 +22,7 @@ const { ensureAuthenticatedSession, ensureValidSession, getSessionInfo, loginWit
 const { generateDailyQuiz, generateFromParsedQuiz } = require('./dailyPdfGenerator');
 const { generateMonthlyQuiz } = require('./monthlyPdfGenerator');
 const { generateModernDailyPdf } = require('./modernPdfGenerator');
+const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner } = require('./dailyBannerManager');
 const { listSourceFiles, listGeneratedFiles, OUTPUT_DIR, getMonthFolder, parseDateFromFilename, organizeMonthlyFiles } = require('./quizParser');
 const { convertDocxToPdf } = require('./docxToPdf');
 const { testPdfLayout } = require('./automatedLayoutTester');
@@ -81,6 +83,20 @@ const upload = multer({
     }
   },
   limits: { fileSize: 50 * 1024 * 1024 } // 50 MB
+});
+
+const bannerUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const ok = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext);
+    if (ok) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only PNG, JPG, JPEG, or WEBP image files are allowed'));
+    }
+  },
+  limits: { fileSize: 10 * 1024 * 1024 } // 10 MB
 });
 
 // ─── SSE (SERVER-SENT EVENTS) REAL-TIME STREAMING & UPLOAD TRACKING ────────
@@ -795,6 +811,75 @@ app.get('/api/pdf-gen/files', (req, res) => {
 });
 
 /**
+ * GET /api/pdf-gen/daily-banners
+ * Lists the 4 Daily PDF promotion banner slots and their active preview URLs
+ */
+app.get('/api/pdf-gen/daily-banners', (req, res) => {
+  try {
+    res.json({ banners: listDailyBanners() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * GET /api/pdf-gen/daily-banners/:slotId/image
+ * Streams the active image for a Daily PDF promotion banner slot
+ */
+app.get('/api/pdf-gen/daily-banners/:slotId/image', (req, res) => {
+  try {
+    const resolved = resolveBannerFile(req.params.slotId);
+    if (!resolved) {
+      return res.status(404).json({ error: 'Banner image not found' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', resolved.mime);
+    res.sendFile(resolved.filePath);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/pdf-gen/daily-banners/:slotId
+ * Replaces a Daily PDF promotion banner image
+ */
+app.post('/api/pdf-gen/daily-banners/:slotId', (req, res) => {
+  bannerUpload.single('bannerImage')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    if (!req.file) return res.status(400).json({ error: 'No image file uploaded' });
+    try {
+      const ext = path.extname(req.file.originalname || '').toLowerCase() || '.png';
+      const banner = replaceBanner(req.params.slotId, req.file.buffer, ext);
+      broadcastEvent({
+        type: 'pdf-gen-log',
+        message: `🖼️ Replaced Daily promotion banner (${banner.label}) with ${req.file.originalname}`
+      });
+      res.json({ success: true, banner });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+});
+
+/**
+ * DELETE /api/pdf-gen/daily-banners/:slotId
+ * Resets a Daily PDF promotion banner back to the original default image
+ */
+app.delete('/api/pdf-gen/daily-banners/:slotId', (req, res) => {
+  try {
+    const banner = resetBanner(req.params.slotId);
+    broadcastEvent({
+      type: 'pdf-gen-log',
+      message: `↺ Reset Daily promotion banner (${banner.label}) to default`
+    });
+    res.json({ success: true, banner });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/**
  * POST /api/pdf-gen/generate-daily
  * Generates Daily Quiz DOCX (English and Hindi separately) from a selected source file
  */
@@ -869,6 +954,7 @@ app.post('/api/pdf-gen/generate-daily-modern', async (req, res) => {
       delete require.cache[require.resolve('./modernPdfPaginate')];
     } catch {}
     const { generateModernDailyPdf } = require('./modernPdfGenerator');
+const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner } = require('./dailyBannerManager');
     const pdfPath = await generateModernDailyPdf(resolvedPath, (event) => {
       broadcastEvent({ type: 'pdf-gen-log', ...event });
     });
@@ -1094,8 +1180,47 @@ app.get('/api/pdf-gen/download-pdf', async (req, res) => {
   }
 });
 
+// ─── SERVER RESTART ──────────────────────────────────────────────────────────
+app.post('/api/server/restart', (req, res) => {
+  res.json({ restarting: true, pid: process.pid });
+  setTimeout(() => {
+    let started = false;
+    const startReplacement = () => {
+      if (started) return;
+      started = true;
+      try {
+        const serverEntry = path.join(ROOT_DIR, 'src', 'server.js');
+        const child = spawn(process.execPath, [serverEntry], {
+          cwd: ROOT_DIR,
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true
+        });
+        child.unref();
+      } catch (err) {
+        console.error('Failed to spawn replacement server:', err);
+      }
+      setTimeout(() => process.exit(0), 200).unref();
+    };
+
+    try {
+      if (httpServer && typeof httpServer.closeAllConnections === 'function') {
+        httpServer.closeAllConnections();
+      }
+      if (httpServer) {
+        httpServer.close(startReplacement);
+        setTimeout(startReplacement, 400).unref();
+      } else {
+        startReplacement();
+      }
+    } catch {
+      startReplacement();
+    }
+  }, 150);
+});
+
 // ─── START SERVER ────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
+const httpServer = app.listen(PORT, () => {
   console.log(`🚀 LMS Quiz Automation Dashboard is running at http://localhost:${PORT}`);
 });
 

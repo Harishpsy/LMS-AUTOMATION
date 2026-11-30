@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 const { buildAnswerXml, buildExplanationXml, buildOptionXml, buildQuestionXml, buildSectionHeaderXml, buildStatementXml, escapeXml, extractBannerParagraphsFromTemplate, extractBannerRunFromParagraph, makeUniqueBannerXml, renderRunsWithBold, safeWriteFileSync } = require('./docxXmlHelpers');
+const { applyCustomBannersToDocxZip } = require('./dailyBannerManager');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const TEMPLATES_DAILY = path.join(ROOT_DIR, 'Templates', 'Daily', 'Current Affairs Q&A PDF November 7,8&9 2026 by Affairscloud.docx');
@@ -356,6 +357,13 @@ function injectQuestionsIntoTemplate({
 
   // 7c. Update document.xml inside the zip
   zip.updateFile('word/document.xml', Buffer.from(newDocXml, 'utf-8'));
+
+  // 7d. Apply any user-replaced Daily promotion banners into the output DOCX zip
+  try {
+    applyCustomBannersToDocxZip(zip);
+  } catch (e) {
+    console.warn('[templateInjector] Could not apply custom banners:', e.message);
+  }
 
   // 8. Patch numbering.xml – ensure bullets use canonical Word Symbol font (&#xF0B7;) at 10pt (w:val="20")
   //    with standard 0.5 inch (720 twips) indent, exactly matching original AffairsCloud documents
