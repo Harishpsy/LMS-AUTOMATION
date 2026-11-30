@@ -1176,29 +1176,38 @@ function renderDailyBanners(banners) {
     const card = document.createElement('div');
     card.style.cssText = 'background:rgba(15, 23, 42, 0.55); border:1px solid rgba(148, 163, 184, 0.2); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:8px;';
 
-    const badgeBg = b.isCustom ? 'rgba(16, 185, 129, 0.18)' : 'rgba(59, 130, 246, 0.16)';
-    const badgeColor = b.isCustom ? '#34d399' : '#60a5fa';
-    const badgeText = b.isCustom ? 'Custom' : 'Default';
+    const isOptional = Boolean(b.optional);
+    const badgeBg = b.isCustom
+      ? 'rgba(16, 185, 129, 0.18)'
+      : isOptional
+        ? 'rgba(148, 163, 184, 0.16)'
+        : 'rgba(59, 130, 246, 0.16)';
+    const badgeColor = b.isCustom ? '#34d399' : (isOptional ? '#94a3b8' : '#60a5fa');
+    const badgeText = isOptional ? (b.exists ? 'Added' : 'Optional') : (b.isCustom ? 'Custom' : 'Default');
 
     const previewHtml = b.previewUrl
       ? `<a href="${b.previewUrl}" target="_blank" title="Click to view full banner image" style="display:flex; align-items:center; justify-content:center; height:110px; background:rgba(2, 6, 23, 0.65); border-radius:6px; overflow:hidden; border:1px solid rgba(148, 163, 184, 0.15);">
            <img src="${b.previewUrl}" alt="${escapeHtml(b.label)}" style="max-width:100%; max-height:100%; object-fit:contain; display:block;" />
          </a>`
-      : `<div style="display:flex; align-items:center; justify-content:center; height:110px; background:rgba(2, 6, 23, 0.65); border-radius:6px; font-size:11px; color:var(--text-muted);">No image</div>`;
+      : `<div style="display:flex; align-items:center; justify-content:center; text-align:center; padding:8px; height:110px; background:rgba(2, 6, 23, 0.45); border-radius:6px; border:1px dashed rgba(148, 163, 184, 0.25); font-size:11px; color:var(--text-muted);">${isOptional ? 'No extra page added' : 'No image'}</div>`;
+
+    const primaryBtnLabel = isOptional && !b.exists ? '➕ Add Image' : '🔄 Replace';
+    const removeOrResetLabel = isOptional ? '🗑️ Remove' : '↺ Reset';
+    const removeOrResetTitle = isOptional ? 'Remove this extra page from Daily PDF' : 'Restore previous default banner';
 
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
         <span style="font-size:12px; font-weight:600; color:var(--text-primary);">${escapeHtml(b.label)}</span>
-        <span style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${badgeText}</span>
+        <span style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:${badgeBg}; color:${badgeColor}; white-space:nowrap;">${badgeText}</span>
       </div>
       ${previewHtml}
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary btn-replace-banner" style="flex:1; font-size:11px; padding:5px 8px; font-weight:600;">
-          🔄 Replace
+          ${primaryBtnLabel}
         </button>
-        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-make-default-banner" style="font-size:11px; padding:5px 8px; border-color:rgba(16,185,129,0.45); color:#34d399;" title="Save this image as the new default">⭐ Make Default</button>` : ''}
-        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-reset-banner" style="font-size:11px; padding:5px 8px;" title="Restore previous default banner">↺ Reset</button>` : ''}
-        ${!b.isCustom && b.isPromotedDefault ? `<button type="button" class="btn btn-secondary btn-restore-original-banner" style="font-size:11px; padding:5px 8px; border-color:rgba(245,158,11,0.45); color:#fbbf24;" title="Restore original AffairsCloud banner">↺ Restore Original</button>` : ''}
+        ${!isOptional && b.isCustom ? `<button type="button" class="btn btn-secondary btn-make-default-banner" style="font-size:11px; padding:5px 8px; border-color:rgba(16,185,129,0.45); color:#34d399;" title="Save this image as the new default">⭐ Make Default</button>` : ''}
+        ${b.isCustom ? `<button type="button" class="btn btn-secondary btn-reset-banner" style="font-size:11px; padding:5px 8px;" title="${removeOrResetTitle}">${removeOrResetLabel}</button>` : ''}
+        ${!isOptional && !b.isCustom && b.isPromotedDefault ? `<button type="button" class="btn btn-secondary btn-restore-original-banner" style="font-size:11px; padding:5px 8px; border-color:rgba(245,158,11,0.45); color:#fbbf24;" title="Restore original AffairsCloud banner">↺ Restore Original</button>` : ''}
         <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" class="hidden-file-input banner-file-input" />
       </div>
     `;
@@ -1305,7 +1314,9 @@ async function resetDailyBanner(slotId, { original = false } = {}) {
   appendLog(
     original
       ? `↺ Restored original promotion banner: ${result.banner.label}`
-      : `↺ Restored default promotion banner: ${result.banner.label}`,
+      : result.banner.optional
+        ? `🗑️ Removed optional extra page: ${result.banner.label}`
+        : `↺ Restored default promotion banner: ${result.banner.label}`,
     'info'
   );
   await loadDailyBanners();

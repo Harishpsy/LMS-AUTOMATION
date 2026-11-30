@@ -832,11 +832,14 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
   // ── OPTIMIZATION: ONE single copyPages call for ALL template pages so that
   //    font/image resources (Calibri, Cambria-Bold, border image) are shared once
   //    across cover, promo, TOC, every question background, and closing pages.
-  //    Layout: [0=cover, 1=promo, 2=toc, 3..3+N-1=questionBg×N, N+3=aspirant, N+4=backCover]
+  //    Layout: [0=cover, 1=promo, 2=toc, 3..3+N-1=questionBg×N, N+3=aspirant, (optional extraBeforeLast), last=backCover]
+  const customExtraBeforeLast = resolveBannerFile('extraBeforeLast');
   const templateIndices = [
     0, 1, 2,                                        // cover, promo, TOC base
     ...Array(questionPageCount).fill(5),             // question backgrounds (page index 5 has clean header-only annots)
-    templateTotal - 2, templateTotal - 1             // aspirant queries, back cover
+    templateTotal - 2,                              // aspirant queries
+    ...(customExtraBeforeLast ? [templateTotal - 1] : []), // optional extra page before back cover
+    templateTotal - 1                               // back cover
   ];
   const allTemplateCopies = await finalDoc.copyPages(templatePdfDoc, templateIndices);
   const coverPage      = allTemplateCopies[0];
@@ -844,7 +847,8 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
   const tocBasePage    = allTemplateCopies[2];
   const questionBgPages = allTemplateCopies.slice(3, 3 + questionPageCount);
   const aspPage        = allTemplateCopies[3 + questionPageCount];
-  const backCoverPage  = allTemplateCopies[3 + questionPageCount + 1];
+  const extraBeforeLastPage = customExtraBeforeLast ? allTemplateCopies[3 + questionPageCount + 1] : null;
+  const backCoverPage  = allTemplateCopies[allTemplateCopies.length - 1];
 
   // Strip old template body text from the PDF content stream of TOC & question background
   // pages so only the border/header/footer (/Artifact blocks) remain and text selection is clean.
@@ -966,25 +970,20 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
     finalDoc.addPage(bgPage);
   }
 
-  // Closing Pages: Aspirant Queries & Back Cover (already batch-copied above)
-  finalDoc.addPage(aspPage);
-
-  // If user replaced Last Page (Back Cover) image, swap it onto backCoverPage cleanly
-  const customLastPage = resolveBannerFile('lastPage');
-  if (customLastPage && (customLastPage.isCustom || customLastPage.isPromotedDefault)) {
-    stripTemplateBodyStream(backCoverPage);
-    // Cover any non-MCID body image stream on backCoverPage by painting white over the body area
-    backCoverPage.drawRectangle({
+  async function drawCustomFullPageImage(page, bannerFile) {
+    stripTemplateBodyStream(page);
+    // Cover any non-MCID body image stream on template page by painting white over the body area
+    page.drawRectangle({
       x: 26,
       y: 34,
       width: 543,
       height: 736,
       color: rgb(1, 1, 1),
     });
-    const imgBytes = fs.readFileSync(customLastPage.filePath);
-    const embeddedImg = customLastPage.ext === '.png'
+    const imgBytes = fs.readFileSync(bannerFile.filePath);
+    const embeddedImg = bannerFile.ext === '.png'
       ? await finalDoc.embedPng(imgBytes)
-      : (customLastPage.ext === '.jpg' || customLastPage.ext === '.jpeg')
+      : (bannerFile.ext === '.jpg' || bannerFile.ext === '.jpeg')
         ? await finalDoc.embedJpg(imgBytes)
         : null;
     if (embeddedImg) {
@@ -995,7 +994,7 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
       const scale = Math.min(boxW / embeddedImg.width, boxH / embeddedImg.height);
       const drawW = embeddedImg.width * scale;
       const drawH = embeddedImg.height * scale;
-      backCoverPage.drawImage(embeddedImg, {
+      page.drawImage(embeddedImg, {
         x: boxX + (boxW - drawW) / 2,
         y: boxY + (boxH - drawH) / 2,
         width: drawW,
@@ -1003,11 +1002,26 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
       });
     }
   }
+
+  // Closing Pages: Aspirant Queries, optional Extra Page, & Back Cover (already batch-copied above)
+  const aspPageIndex = finalDoc.getPageCount();
+  finalDoc.addPage(aspPage);
+
+  if (extraBeforeLastPage && customExtraBeforeLast) {
+    await drawCustomFullPageImage(extraBeforeLastPage, customExtraBeforeLast);
+    finalDoc.addPage(extraBeforeLastPage);
+  }
+
+  // If user replaced Last Page (Back Cover) image, swap it onto backCoverPage cleanly
+  const customLastPage = resolveBannerFile('lastPage');
+  if (customLastPage && (customLastPage.isCustom || customLastPage.isPromotedDefault)) {
+    await drawCustomFullPageImage(backCoverPage, customLastPage);
+  }
   finalDoc.addPage(backCoverPage);
 
   // 5. Dynamically patch page number on the Aspirant Queries page
   const finalTotal = finalDoc.getPageCount();
-  const aspirantPage = finalDoc.getPage(finalTotal - 2);
+  const aspirantPage = finalDoc.getPage(aspPageIndex);
 
   aspirantPage.drawRectangle({
     x: 515,
@@ -1017,7 +1031,7 @@ async function generateModernDailyPdf(sourceFilePath, onLog) {
     color: rgb(1, 1, 1),
   });
 
-  const aspPageNumStr = String(finalTotal - 1);
+  const aspPageNumStr = String(aspPageIndex + 1);
   const aspTextWidth = timesFont.widthOfTextAtSize(aspPageNumStr, 11);
   aspirantPage.drawText(aspPageNumStr, {
     x: 533.2 - (aspTextWidth / 2),

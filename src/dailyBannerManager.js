@@ -56,8 +56,18 @@ const DAILY_BANNER_SLOTS = [
     rId: 'rId27'
   },
   {
-    id: 'lastPage',
+    id: 'extraBeforeLast',
     index: 4,
+    label: 'Extra Page (Before Last Page)',
+    optional: true,
+    defaultFile: '',
+    defaultAlt: [],
+    templateMedia: '',
+    rId: ''
+  },
+  {
+    id: 'lastPage',
+    index: 5,
     label: 'Last Page (Back Cover)',
     defaultFile: 'image9.png',
     defaultAlt: ['image9.jpg', 'image9.jpeg'],
@@ -86,7 +96,8 @@ function findCustomBannerFile(slotId) {
 }
 
 function findDefaultBannerFile(slot) {
-  const candidates = [slot.defaultFile, ...(slot.defaultAlt || [])];
+  if (slot.optional) return null;
+  const candidates = [slot.defaultFile, ...(slot.defaultAlt || [])].filter(Boolean);
   for (const fileName of candidates) {
     const candidate = path.join(DEFAULT_IMAGES_DIR, fileName);
     if (fs.existsSync(candidate)) {
@@ -135,6 +146,7 @@ function listDailyBanners() {
       id: slot.id,
       index: slot.index,
       label: slot.label,
+      optional: Boolean(slot.optional),
       isCustom: resolved ? resolved.isCustom : false,
       isPromotedDefault: resolved ? resolved.isPromotedDefault : false,
       exists: Boolean(resolved),
@@ -199,6 +211,9 @@ function findOriginalBackupFile(slot) {
 
 function makeBannerDefault(slotId) {
   const slot = getBannerSlot(slotId);
+  if (slot.optional) {
+    throw new Error(`"${slot.label}" is an optional page and does not have a default image.`);
+  }
   const custom = findCustomBannerFile(slot.id);
   if (!custom) {
     throw new Error(`No custom image found for ${slot.label} to make default.`);
@@ -240,6 +255,9 @@ function makeBannerDefault(slotId) {
 
 function restoreOriginalBanner(slotId) {
   const slot = getBannerSlot(slotId);
+  if (slot.optional) {
+    return resetBanner(slotId);
+  }
   const orig = findOriginalBackupFile(slot);
 
   if (!fs.existsSync(DEFAULT_IMAGES_DIR)) {
@@ -289,19 +307,33 @@ function applyCustomBannersToDocxZip(zip) {
   let relsChanged = false;
   let ctChanged = false;
 
-  for (const slot of DAILY_BANNER_SLOTS) {
-    const resolved = resolveBannerFile(slot.id);
-    if (!resolved || (!resolved.isCustom && !resolved.isPromotedDefault)) continue;
+  function ensureContentType(ext, mime) {
+    const extNoDot = ext.slice(1);
+    if (contentTypesXml && !new RegExp(`Extension="${extNoDot}"`, 'i').test(contentTypesXml)) {
+      contentTypesXml = contentTypesXml.replace(
+        '</Types>',
+        `<Default Extension="${extNoDot}" ContentType="${mime}"/></Types>`
+      );
+      ctChanged = true;
+    }
+  }
 
-    const imgBuf = fs.readFileSync(resolved.filePath);
-    const customMediaRel = `media/custom_${slot.id}${resolved.ext}`;
-    const zipMediaPath = `word/${customMediaRel}`;
-
+  function writeMediaToZip(zipMediaPath, imgBuf) {
     if (zip.getEntry(zipMediaPath)) {
       zip.updateFile(zipMediaPath, imgBuf);
     } else {
       zip.addFile(zipMediaPath, imgBuf);
     }
+  }
+
+  for (const slot of DAILY_BANNER_SLOTS) {
+    if (slot.optional || !slot.rId) continue;
+    const resolved = resolveBannerFile(slot.id);
+    if (!resolved || (!resolved.isCustom && !resolved.isPromotedDefault)) continue;
+
+    const imgBuf = fs.readFileSync(resolved.filePath);
+    const customMediaRel = `media/custom_${slot.id}${resolved.ext}`;
+    writeMediaToZip(`word/${customMediaRel}`, imgBuf);
 
     const rIdPattern = new RegExp(`(<Relationship\\b[^>]*\\bId="${slot.rId}"[^>]*\\bTarget=")[^"]*(")`, 'i');
     if (rIdPattern.test(relsXml)) {
@@ -315,13 +347,65 @@ function applyCustomBannersToDocxZip(zip) {
       }
     }
 
-    const extNoDot = resolved.ext.slice(1);
-    if (contentTypesXml && !new RegExp(`Extension="${extNoDot}"`, 'i').test(contentTypesXml)) {
-      contentTypesXml = contentTypesXml.replace(
-        '</Types>',
-        `<Default Extension="${extNoDot}" ContentType="${resolved.mime}"/></Types>`
-      );
-      ctChanged = true;
+    ensureContentType(resolved.ext, resolved.mime);
+  }
+
+  // Insert optional Extra Page (Before Last Page) into DOCX right before Back Cover (rId29)
+  const extraResolved = resolveBannerFile('extraBeforeLast');
+  if (extraResolved && extraResolved.isCustom) {
+    let docXml = zip.readAsText('word/document.xml') || '';
+    const lastPageRId = 'rId29';
+    const rIdPos = docXml.indexOf(lastPageRId);
+    if (rIdPos !== -1) {
+      // Find the enclosing <w:p> (matching <w:p> or <w:p ...>, not <w:pPr>)
+      let pStart = -1;
+      const pTagRegex = /<w:p(?:\s|>)/g;
+      let m;
+      while ((m = pTagRegex.exec(docXml)) !== null) {
+        if (m.index > rIdPos) break;
+        pStart = m.index;
+      }
+      const pEnd = docXml.indexOf('</w:p>', rIdPos);
+      if (pStart !== -1 && pEnd !== -1) {
+        const backCoverPara = docXml.slice(pStart, pEnd + 6);
+        const extraRId = 'rIdExtraBeforeLast';
+        const customMediaRel = `media/custom_extraBeforeLast${extraResolved.ext}`;
+        const imgBuf = fs.readFileSync(extraResolved.filePath);
+
+        writeMediaToZip(`word/${customMediaRel}`, imgBuf);
+        ensureContentType(extraResolved.ext, extraResolved.mime);
+
+        const imgRelTag = `<Relationship Id="${extraRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${customMediaRel}"/>`;
+        if (!relsXml.includes(`Id="${extraRId}"`)) {
+          relsXml = relsXml.replace('</Relationships>', `${imgRelTag}</Relationships>`);
+        } else {
+          relsXml = relsXml.replace(
+            new RegExp(`(<Relationship\\b[^>]*\\bId="${extraRId}"[^>]*\\bTarget=")[^"]*(")`, 'i'),
+            `$1${customMediaRel}$2`
+          );
+        }
+        relsChanged = true;
+
+        const ensurePageBreakBefore = (paraXml) => {
+          if (paraXml.includes('<w:pageBreakBefore')) return paraXml;
+          if (paraXml.includes('<w:pPr>')) {
+            return paraXml.replace('<w:pPr>', '<w:pPr><w:pageBreakBefore/>');
+          }
+          return paraXml.replace(/(<w:p(?:\s[^>]*)?>)/, '$1<w:pPr><w:pageBreakBefore/></w:pPr>');
+        };
+
+        let extraPara = backCoverPara
+          .replace(new RegExp(lastPageRId, 'g'), extraRId)
+          .replace(/\bid="881095318"/g, 'id="881095319"')
+          .replace(/\bname="Picture 20"/g, 'name="Picture 21"')
+          .replace(/<w:bookmarkEnd\b[^>]*\/>/g, '');
+
+        extraPara = ensurePageBreakBefore(extraPara);
+        const updatedBackCoverPara = ensurePageBreakBefore(backCoverPara);
+
+        docXml = docXml.slice(0, pStart) + extraPara + updatedBackCoverPara + docXml.slice(pEnd + 6);
+        zip.updateFile('word/document.xml', Buffer.from(docXml, 'utf-8'));
+      }
     }
   }
 

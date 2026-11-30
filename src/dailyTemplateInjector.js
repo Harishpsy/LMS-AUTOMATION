@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 const { buildAnswerXml, buildExplanationXml, buildOptionXml, buildQuestionXml, buildSectionHeaderXml, buildStatementXml, escapeXml, extractBannerParagraphsFromTemplate, extractBannerRunFromParagraph, makeUniqueBannerXml, renderRunsWithBold, safeWriteFileSync } = require('./docxXmlHelpers');
+try { delete require.cache[require.resolve('./dailyBannerManager')]; } catch {}
 const { applyCustomBannersToDocxZip } = require('./dailyBannerManager');
 
 const ROOT_DIR = path.join(__dirname, '..');
