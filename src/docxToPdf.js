@@ -64,18 +64,32 @@ async function convertDocxToPdf(docxPath, customPdfPath = null, optimizeFor = 0)
   });
 }
 
+function findLibreOfficeBinary() {
+  const candidates = ['soffice', 'libreoffice', '/usr/bin/soffice', '/usr/bin/libreoffice'];
+  for (const bin of candidates) {
+    if (!bin.includes('/') || fs.existsSync(bin)) {
+      return bin;
+    }
+  }
+  return 'soffice';
+}
+
 function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
   const outDir = path.dirname(resolvedPdf);
   fs.mkdirSync(outDir, { recursive: true });
 
   const expectedOut = path.join(outDir, path.basename(resolvedDocx).replace(/\.docx$/i, '.pdf'));
   const args = ['--headless', '--convert-to', 'pdf', '--outdir', outDir, resolvedDocx];
+  const bin = findLibreOfficeBinary();
 
   return new Promise((resolve, reject) => {
-    execFile('soffice', args, { timeout: timeoutMs }, (error, stdout, stderr) => {
+    execFile(bin, args, { timeout: timeoutMs }, (error, stdout, stderr) => {
       if (error) {
         if (error.killed) {
           return reject(new Error(`LibreOffice PDF Conversion timed out after ${timeoutMs / 1000}s`));
+        }
+        if (error.code === 'ENOENT') {
+          return reject(new Error('LibreOffice (soffice) is not installed. Make sure Render Runtime is set to Docker (using Dockerfile).'));
         }
         return reject(new Error(`LibreOffice PDF Conversion Error: ${stderr || error.message || stdout}`));
       }
