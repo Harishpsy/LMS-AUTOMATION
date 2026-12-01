@@ -30,6 +30,12 @@ async function convertDocxToPdf(docxPath, customPdfPath = null, optimizeFor = 0)
     }
   }
 
+  const timeoutMs = 300000; // 5 minutes for large monthly DOCX files
+
+  if (process.platform !== 'win32') {
+    return convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs);
+  }
+
   const scriptPath = path.join(__dirname, 'convert_to_pdf.ps1');
   const args = [
     '-NoProfile',
@@ -39,8 +45,6 @@ async function convertDocxToPdf(docxPath, customPdfPath = null, optimizeFor = 0)
     '-PdfPath', resolvedPdf,
     '-OptimizeFor', String(optimizeFor)
   ];
-
-  const timeoutMs = 300000; // 5 minutes for large monthly DOCX files
 
   return new Promise((resolve, reject) => {
     execFile('powershell.exe', args, { windowsHide: true, timeout: timeoutMs }, (error, stdout, stderr) => {
@@ -55,6 +59,35 @@ async function convertDocxToPdf(docxPath, customPdfPath = null, optimizeFor = 0)
         resolve(resolvedPdf);
       } else {
         reject(new Error(`PDF file was not created or is empty. Output: ${stdout}`));
+      }
+    });
+  });
+}
+
+function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
+  const outDir = path.dirname(resolvedPdf);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const expectedOut = path.join(outDir, path.basename(resolvedDocx).replace(/\.docx$/i, '.pdf'));
+  const args = ['--headless', '--convert-to', 'pdf', '--outdir', outDir, resolvedDocx];
+
+  return new Promise((resolve, reject) => {
+    execFile('soffice', args, { timeout: timeoutMs }, (error, stdout, stderr) => {
+      if (error) {
+        if (error.killed) {
+          return reject(new Error(`LibreOffice PDF Conversion timed out after ${timeoutMs / 1000}s`));
+        }
+        return reject(new Error(`LibreOffice PDF Conversion Error: ${stderr || error.message || stdout}`));
+      }
+
+      if (expectedOut !== resolvedPdf && fs.existsSync(expectedOut)) {
+        fs.renameSync(expectedOut, resolvedPdf);
+      }
+
+      if (fs.existsSync(resolvedPdf) && fs.statSync(resolvedPdf).size > 0) {
+        resolve(resolvedPdf);
+      } else {
+        reject(new Error(`LibreOffice PDF file was not created or is empty. Output: ${stdout}`));
       }
     });
   });

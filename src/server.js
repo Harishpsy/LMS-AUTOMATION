@@ -10,6 +10,7 @@ process.on('unhandledRejection', (reason, promise) => {
 
 const express = require('express');
 const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const fs = require('fs');
 const { spawn } = require('child_process');
 const multer = require('multer');
@@ -26,6 +27,7 @@ const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner, makeBan
 const { listSourceFiles, listGeneratedFiles, OUTPUT_DIR, getMonthFolder, parseDateFromFilename, organizeMonthlyFiles } = require('./quizParser');
 const { convertDocxToPdf } = require('./docxToPdf');
 const { testPdfLayout } = require('./automatedLayoutTester');
+const { startTelegramBot, stopTelegramBot } = require('./telegramBot');
 
 // ─── CONFIGURATION & INITIALIZATION ──────────────────────────────────────────
 const app = express();
@@ -1245,5 +1247,12 @@ app.post('/api/server/restart', (req, res) => {
 // ─── START SERVER ────────────────────────────────────────────────────────────
 const httpServer = app.listen(PORT, () => {
   console.log(`🚀 LMS Quiz Automation Dashboard is running at http://localhost:${PORT}`);
+  startTelegramBot((msg) => {
+    console.log(msg);
+    broadcastEvent({ type: 'pdf-gen-log', message: msg });
+  }, app);
 });
+
+process.once('SIGINT', () => stopTelegramBot('SIGINT'));
+process.once('SIGTERM', () => stopTelegramBot('SIGTERM'));
 

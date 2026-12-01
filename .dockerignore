@@ -1,0 +1,12 @@
+node_modules
+.env
+.env.local
+.env.*.local
+.git
+storageState.json
+Uploaded Documents
+Generated PDFs
+screenshots
+scratch
+*.log
+~$*.docx
