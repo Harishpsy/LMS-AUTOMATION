@@ -36,6 +36,7 @@ const {
 const { verifyQuizIntegrity } = require('./agents/questionVerifier');
 const { convertDocxToPdf } = require('./docxToPdf');
 const { getBannerDataUri, resolveBannerFile } = require('./dailyBannerManager');
+const { formatFullMonthDate } = require('./docxXmlHelpers');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const BASE_TEMPLATE = path.join(
@@ -117,7 +118,7 @@ function buildTransparentOverlayHtml({ questions, dateString, isHindi, tableMap 
   const banners = getBannerDataUris();
   const qrUri = getQrCodeDataUri();
   const closingBanner = getClosingBannerDataUri();
-  const cleanDate = String(dateString || '').replace(/^DAILY\s+(?:CA\s+)?QUIZ[:\s\-]*/i, '').trim();
+  const cleanDate = formatFullMonthDate(dateString);
   const mainTitleText = isHindi
     ? `Current Affairs Hindi Q&A PDF – ${esc(cleanDate)}`
     : `Current Affairs Q&A PDF – ${esc(cleanDate)}`;

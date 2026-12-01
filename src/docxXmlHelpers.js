@@ -353,6 +353,35 @@ function extractBannerRunFromParagraph(pXml) {
   return m ? m[0] : '';
 }
 
+const FULL_MONTH_NAMES = {
+  jan: 'January',
+  feb: 'February',
+  mar: 'March',
+  apr: 'April',
+  may: 'May',
+  jun: 'June',
+  jul: 'July',
+  aug: 'August',
+  sep: 'September',
+  sept: 'September',
+  oct: 'October',
+  nov: 'November',
+  dec: 'December'
+};
+
+/**
+ * Strip quiz prefixes and expand abbreviated month names (e.g. "Nov 24, 2026" -> "November 24, 2026").
+ */
+function formatFullMonthDate(dateStr) {
+  if (!dateStr) return '';
+  return String(dateStr)
+    .replace(/^DAILY\s+(?:CA\s+)?QUIZ[:\s\-]*/i, '')
+    .trim()
+    .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?\b/gi, (m) => {
+      return FULL_MONTH_NAMES[m.replace('.', '').toLowerCase()] || m;
+    });
+}
+
 module.exports = {
   buildAnswerXml,
   buildExplanationXml,
@@ -363,6 +392,7 @@ module.exports = {
   escapeXml,
   extractBannerParagraphsFromTemplate,
   extractBannerRunFromParagraph,
+  formatFullMonthDate,
   makeUniqueBannerXml,
   renderRunsWithBold,
   safeWriteFileSync

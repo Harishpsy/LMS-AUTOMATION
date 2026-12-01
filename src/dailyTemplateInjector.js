@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
-const { buildAnswerXml, buildExplanationXml, buildOptionXml, buildQuestionXml, buildSectionHeaderXml, buildStatementXml, escapeXml, extractBannerParagraphsFromTemplate, extractBannerRunFromParagraph, makeUniqueBannerXml, renderRunsWithBold, safeWriteFileSync } = require('./docxXmlHelpers');
+const { buildAnswerXml, buildExplanationXml, buildOptionXml, buildQuestionXml, buildSectionHeaderXml, buildStatementXml, escapeXml, extractBannerParagraphsFromTemplate, extractBannerRunFromParagraph, formatFullMonthDate, makeUniqueBannerXml, renderRunsWithBold, safeWriteFileSync } = require('./docxXmlHelpers');
 try { delete require.cache[require.resolve('./dailyBannerManager')]; } catch {}
 const { applyCustomBannersToDocxZip } = require('./dailyBannerManager');
 
@@ -215,7 +215,7 @@ function injectQuestionsIntoTemplate({
 
   // 2. Replace the Title in both the TOC and the Heading 1 Banner
   if (dateString) {
-    const cleanDate = dateString.replace(/^DAILY\s+(?:CA\s+)?QUIZ[:\s\-]*/i, '').trim();
+    const cleanDate = formatFullMonthDate(dateString);
     const newTitle = isHindi
       ? `Current Affairs Hindi Q&amp;A PDF – ${escapeXml(cleanDate)}`
       : `Current Affairs Q&amp;A PDF – ${escapeXml(cleanDate)}`;

@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
-const { buildAnswerXml, buildExplanationXml, buildOptionXml, buildQuestionXml, buildSectionHeaderXml, buildStatementXml, escapeXml, extractBannerParagraphsFromTemplate, makeUniqueBannerXml, renderRunsWithBold, safeWriteFileSync } = require('./docxXmlHelpers');
+const { buildAnswerXml, buildExplanationXml, buildOptionXml, buildQuestionXml, buildSectionHeaderXml, buildStatementXml, escapeXml, extractBannerParagraphsFromTemplate, makeUniqueBannerXml, formatFullMonthDate, renderRunsWithBold, safeWriteFileSync } = require('./docxXmlHelpers');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const TEMPLATES_MONTHLY = path.join(ROOT_DIR, 'Templates', 'Monthly', 'Monthly Topic Wise Quiz - October 2026 (1).docx');
@@ -361,7 +361,7 @@ function injectQuestionsIntoTemplate({
 
   // 2. Replace the Title in both the TOC and the Heading 1 Banner
   if (dateString) {
-    const cleanDate = dateString.replace(/^DAILY\s+(?:CA\s+)?QUIZ[:\s\-]*/i, '').trim();
+    const cleanDate = formatFullMonthDate(dateString);
     const newTitle = isHindi
       ? `Current Affairs Hindi Q&amp;A PDF – ${escapeXml(cleanDate)}`
       : `Current Affairs Q&amp;A PDF – ${escapeXml(cleanDate)}`;
