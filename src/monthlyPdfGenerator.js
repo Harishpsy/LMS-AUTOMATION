@@ -29,8 +29,9 @@ const {
 /**
  * Generate Monthly Topic-Wise Quiz (creates English monthly from English files, Hindi monthly from Hindi files)
  */
-async function generateMonthlyQuiz(sourceFolderPath, monthLabel, onLog) {
+async function generateMonthlyQuiz(sourceFolderPath, monthLabel, onLog, options = {}) {
   const log = onLog || console.log;
+  const includeCount = options.includeCount !== false;
   let files = [];
   if (fs.existsSync(sourceFolderPath) && fs.statSync(sourceFolderPath).isFile()) {
     files = [sourceFolderPath];
@@ -158,7 +159,8 @@ async function generateMonthlyQuiz(sourceFolderPath, monthLabel, onLog) {
         outputPath: enDocx,
         isTopicWise: true,
         isHindi: false,
-        tableMap: mergedTableMap
+        tableMap: mergedTableMap,
+        includeCount
       });
       verifyGeneratedMonthlyDocx(enDocx, englishQuestions, log);
     } else {
@@ -198,7 +200,8 @@ async function generateMonthlyQuiz(sourceFolderPath, monthLabel, onLog) {
         outputPath: hiDocx,
         isTopicWise: true,
         isHindi: true,
-        tableMap: mergedTableMap
+        tableMap: mergedTableMap,
+        includeCount
       });
       verifyGeneratedMonthlyDocx(hiDocx, hindiQuestions, log);
     } else {

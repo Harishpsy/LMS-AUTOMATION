@@ -1009,7 +1009,8 @@ const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner, makeBan
  */
 app.post('/api/pdf-gen/generate-monthly', async (req, res) => {
   try {
-    const { folderPath, monthLabel, filePath } = req.body;
+    const { folderPath, monthLabel, filePath, includeCount } = req.body;
+    const showCount = includeCount !== false && includeCount !== 'false';
     const label = monthLabel || 'November 2026';
     let target = null;
     if (filePath) {
@@ -1061,7 +1062,7 @@ app.post('/api/pdf-gen/generate-monthly', async (req, res) => {
       const message = typeof event === 'string' ? event : (event.message || JSON.stringify(event));
       const level = (typeof event === 'object' && event.type && event.type !== 'pdf-gen-log') ? event.type : (event.level || 'info');
       broadcastEvent({ type: 'pdf-gen-log', message, level });
-    }).then((generatedFiles) => {
+    }, { includeCount: showCount }).then((generatedFiles) => {
       const docxFiles = generatedFiles.filter(f => typeof f === 'string' && f.endsWith('.docx'));
       const filesMeta = docxFiles.map(f => getGeneratedFileMeta(f));
       latestGeneratedRun = {

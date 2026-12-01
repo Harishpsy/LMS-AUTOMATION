@@ -322,6 +322,7 @@ function buildQuestionsFragmentXml(questions, isTopicWise = true, isHindi = fals
  * @param {boolean} params.isTopicWise - Whether this is a topic-wise monthly file
  * @param {boolean} params.isHindi     - Whether the content is Hindi
  * @param {object} params.tableMap     - Map of table placeholders to styled OpenXML tables
+ * @param {boolean} params.includeCount - Whether to include question counts in the Index / TOC
  */
 function injectQuestionsIntoTemplate({
   templatePath = DEFAULT_MONTHLY_TEMPLATE_PATH,
@@ -330,7 +331,8 @@ function injectQuestionsIntoTemplate({
   outputPath,
   isTopicWise = true,
   isHindi = false,
-  tableMap = {}
+  tableMap = {},
+  includeCount = true
 }) {
   if (!fs.existsSync(templatePath)) {
     throw new Error(`Template DOCX not found at: ${templatePath}`);
@@ -370,9 +372,11 @@ function injectQuestionsIntoTemplate({
       '<w:instrText xml:space="preserve"> TOC \\t "Heading 2,1" \\h \\z \\u </w:instrText>'
     );
 
-    // B. Set TOC Heading label with total questions count
+    // B. Set TOC Heading label (optionally with total questions count)
     const totalCountLabel = `${questions.length} ${isHindi ? 'प्रश्न' : 'Questions'}`;
-    const tocHeadingText = `INDEX (Table of Contents) – Total: ${totalCountLabel}`;
+    const tocHeadingText = includeCount
+      ? `INDEX (Table of Contents) – Total: ${totalCountLabel}`
+      : 'INDEX (Table of Contents)';
     xml = xml.replace(
       /(<w:pStyle w:val="TOCHeading"[\s\S]*?<w:t>)[^<]*(<\/w:t>)/,
       `$1${tocHeadingText}$2`
@@ -396,7 +400,7 @@ function injectQuestionsIntoTemplate({
       if (!qs || qs.length === 0) return;
       const cleanTitle = st.replace(/\s*\(\d+\s*(?:Questions|Q|प्रश्न)\)/gi, '').trim();
       const countLabel = `${qs.length} ${isHindi ? 'प्रश्न' : (qs.length === 1 ? 'Question' : 'Questions')}`;
-      const titleText = `${cleanTitle} (${countLabel})`;
+      const titleText = includeCount ? `${cleanTitle} (${countLabel})` : cleanTitle;
       newTocEntriesXml += `<w:p><w:pPr><w:pStyle w:val="TOC1"/><w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:pPr><w:hyperlink w:anchor="_Sec_${idx + 1}" w:history="1"><w:r><w:rPr><w:rFonts w:ascii="Cambria" w:hAnsi="Cambria"/><w:b/><w:color w:val="000000"/><w:u w:val="none"/></w:rPr><w:t>${escapeXml(titleText)}</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF _Sec_${idx + 1} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t></w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:hyperlink></w:p>`;
     });
 

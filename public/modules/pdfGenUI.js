@@ -1045,7 +1045,10 @@ async function onGenerateMonthly(customTarget = null, customLabel = null) {
     `;
   }
 
-  let reqBody = { monthLabel };
+  const includeCountEl = document.getElementById('monthlyIncludeCountCheckbox');
+  const includeCount = includeCountEl ? includeCountEl.checked : true;
+
+  let reqBody = { monthLabel, includeCount };
   if (targetVal === 'monthly-all') {
     reqBody.folderPath = 'monthly-all';
   } else if (targetVal === 'daily-all') {
