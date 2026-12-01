@@ -40,9 +40,14 @@ async function convertDocxToPdf(docxPath, customPdfPath = null, optimizeFor = 0)
     '-OptimizeFor', String(optimizeFor)
   ];
 
+  const timeoutMs = 300000; // 5 minutes for large monthly DOCX files
+
   return new Promise((resolve, reject) => {
-    execFile('powershell.exe', args, { windowsHide: true, timeout: 60000 }, (error, stdout, stderr) => {
+    execFile('powershell.exe', args, { windowsHide: true, timeout: timeoutMs }, (error, stdout, stderr) => {
       if (error) {
+        if (error.killed) {
+          return reject(new Error(`PDF Conversion Error: Timed out after ${timeoutMs / 1000}s while converting ${path.basename(resolvedDocx)}`));
+        }
         return reject(new Error(`PDF Conversion Error: ${stderr || error.message || stdout}`));
       }
 

@@ -478,6 +478,9 @@ function extractElementsFromDocx(filePath) {
   }
 }
 
+const ANSWER_LABEL_RE = /^(?:\*\*)?(?:Answer|उत्तर|आंसर|अंसार|Ans)(?:\*\*)?\s*[\u2010-\u2015\u2212\-\:–—]/i;
+const ANSWER_STRIP_RE = /^(?:\*\*)?(?:Answer|उत्तर|आंसर|अंसार|Ans)(?:\*\*)?\s*[\u2010-\u2015\u2212\-\:–—]\s*/i;
+
 function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
   if (startIdx >= lines.length) return false;
   const line = lines[startIdx];
@@ -496,6 +499,7 @@ function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
 
   let hasOption1 = false;
   let optionsCount = 0;
+  let lastOptNum = 0;
   let hasAnswer = false;
   const maxLook = Math.min(startIdx + 30, lines.length);
 
@@ -517,14 +521,23 @@ function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
       }
     }
 
+    const optMatchAhead = kClean.match(/^([1-5])\s*[\)\]]\s*\S/);
+    if (hasOption1 && optionsCount >= 2 && optMatchAhead && parseInt(optMatchAhead[1], 10) <= lastOptNum) {
+      // Bare answer line without "Answer:" / "उत्तर -" prefix (e.g., "4 ) हैदराबाद, तेलंगाना" after option 5)
+      hasAnswer = true;
+      break;
+    }
+
     if (/^1\s*[\)\]]\s*/.test(kClean) || isDotOpt1) {
       hasOption1 = true;
       optionsCount++;
+      lastOptNum = 1;
     } else if (hasOption1 && /^[2-5]\s*[\)\]\.]\s*/.test(kClean)) {
       optionsCount++;
+      lastOptNum = parseInt(kClean[0], 10);
     }
 
-    if (/^(?:Answer|उत्तर|आंसर|Ans)\s*[\u2010-\u2015\u2212\-\:–—]/i.test(kClean)) {
+    if (ANSWER_LABEL_RE.test(kClean)) {
       hasAnswer = true;
       break;
     }
@@ -594,7 +607,7 @@ async function parseDailySource(filePath) {
         const cleanSLine = sLine.replace(/\*\*/g, '').replace(/[\u2018\u2019\u201A\u201B\u2032\u2035`]/g, "'").trim();
         if (/^[1-5]\s*[\)\]]\s*/i.test(cleanSLine)) break; // Reached options
         if (/^1\s*\.\s+/.test(cleanSLine) && i + 1 < lines.length && /^2\s*[\)\]\.]\s*/.test(lines[i + 1].replace(/\*\*/g, '').trim())) break;
-        if (/^(?:Answer|उत्तर|आंसर|Ans)\s*[\u2010-\u2015\u2212\-\:–—]/i.test(cleanSLine)) break;
+        if (ANSWER_LABEL_RE.test(cleanSLine)) break;
         if (isSectionHeader(cleanSLine)) break;
         if (statements.length === 0 && isRealQuestionAhead(lines, i, lastQNum)) break;
 
@@ -620,7 +633,7 @@ async function parseDailySource(filePath) {
               hasOptionsAhead = true;
               break;
             }
-            if (/^(?:Answer|उत्तर|आंसर|Ans)/i.test(lookClean) || isSectionHeader(lookClean)) break;
+            if (/^(?:Answer|उत्तर|आंसर|अंसार|Ans)/i.test(lookClean) || isSectionHeader(lookClean)) break;
           }
           if (hasOptionsAhead) {
             statements.push(cleanSLine);
@@ -640,7 +653,7 @@ async function parseDailySource(filePath) {
       while (i < lines.length) {
         const optLine = lines[i];
         const cleanOptLine = optLine.replace(/\*\*/g, '').replace(/[\u2018\u2019\u201A\u201B\u2032\u2035`]/g, "'").trim();
-        if (/^(?:Answer|उत्तर|आंसर|Ans)\s*[\u2010-\u2015\u2212\-\:–—]/i.test(cleanOptLine)) break;
+        if (ANSWER_LABEL_RE.test(cleanOptLine)) break;
         if (isSectionHeader(cleanOptLine)) break;
         if (options.length >= 4 && isRealQuestionAhead(lines, i, lastQNum)) break;
 
@@ -648,7 +661,9 @@ async function parseDailySource(filePath) {
           ? (cleanOptLine.match(/^1\s*[\)\]]\s*(.*)/) || (i + 1 < lines.length && /^2\s*[\)\]\.]\s*/.test(lines[i + 1].replace(/\*\*/g, '').trim()) ? cleanOptLine.match(/^1\s*\.\s*(.*)/) : null))
           : cleanOptLine.match(/^([1-5])\s*[\)\]\.]\s*(.*)/);
         if (optMatch) {
-          const num = parseInt(optMatch[1], 10);
+          const num = parseInt(optMatch[1] || '1', 10);
+          // Bare answer line repeating an earlier option number (e.g., "4 ) ..." after option 5)
+          if (options.length >= 2 && num < expectedOptNum) break;
           expectedOptNum = num + 1;
           options.push(cleanOptLine);
           i++;
@@ -664,11 +679,17 @@ async function parseDailySource(filePath) {
         }
       }
 
-      // Collect answer (supports English "Answer", "Ans" and Hindi "उत्तर", "आंसर" with hyphens/dashes)
+      // Collect answer (supports English "Answer", "Ans", Hindi "उत्तर", "आंसर"/"अंसार", or bare "4 ) ..." fallback)
       let answerLine = '';
-      if (i < lines.length && /^(?:\*\*)?(?:Answer|उत्तर|आंसर|Ans)(?:\*\*)?\s*[\u2010-\u2015\u2212\-\:–—]/i.test(lines[i])) {
-        answerLine = lines[i].replace(/^(?:\*\*)?(?:Answer|उत्तर|आंसर|Ans)(?:\*\*)?\s*[\u2010-\u2015\u2212\-\:–—]\s*/i, '').replace(/\*\*/g, '').trim();
+      if (i < lines.length && ANSWER_LABEL_RE.test(lines[i])) {
+        answerLine = lines[i].replace(ANSWER_STRIP_RE, '').replace(/\*\*/g, '').trim();
         i++;
+      } else if (i < lines.length && options.length >= 2) {
+        const bareAns = lines[i].replace(/\*\*/g, '').trim();
+        if (/^[1-5]\s*[\)\]]\s*\S/.test(bareAns)) {
+          answerLine = bareAns;
+          i++;
+        }
       }
 
       // Skip "Explanation:" / "स्पष्टीकरण:" label (with or without markdown bold asterisks)
