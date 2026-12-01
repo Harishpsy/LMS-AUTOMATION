@@ -682,7 +682,12 @@ async function ensureMasterTemplatePdf(log) {
   if (fs.existsSync(MASTER_BASE_PDF)) {
     const docxStat = fs.statSync(BASE_TEMPLATE);
     const pdfStat = fs.statSync(MASTER_BASE_PDF);
-    if (pdfStat.mtimeMs < docxStat.mtimeMs || pdfStat.size <= 100000) {
+    // On non-Windows (e.g. Docker/Render), keep the pre-generated Word template PDF
+    // so LibreOffice doesn't overwrite it and drop Word page borders.
+    const shouldReconvert = process.platform === 'win32'
+      ? (pdfStat.mtimeMs < docxStat.mtimeMs || pdfStat.size <= 100000)
+      : (pdfStat.size <= 100000);
+    if (shouldReconvert) {
       log({ type: 'info', message: 'Converting authentic master Word template to PDF...' });
       fs.mkdirSync(path.dirname(MASTER_BASE_PDF), { recursive: true });
       await convertDocxToPdf(BASE_TEMPLATE, MASTER_BASE_PDF);
