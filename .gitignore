@@ -46,3 +46,8 @@ Weekly PDF Sample/
 !public/logo.png
 !public/assets/**
 !public/assets/**/*
+!Templates/Daily/daily_last_page.png
+!Templates/Daily/custom_banners/
+!Templates/Daily/custom_banners/**
+!Templates/Daily/extracted_assets/
+!Templates/Daily/extracted_assets/**
