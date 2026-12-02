@@ -107,38 +107,6 @@ function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
   });
 }
 
-async function applyPageBorderOverlay(pdfPath) {
-  if (process.platform === 'win32') return;
-  const transparentFramePath = path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame_transparent.png');
-  const framePath = fs.existsSync(transparentFramePath)
-    ? transparentFramePath
-    : path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame.png');
-  if (!fs.existsSync(framePath) || !fs.existsSync(pdfPath)) return;
-
-  const { PDFDocument } = require('pdf-lib');
-  const srcBytes = fs.readFileSync(pdfPath);
-  const doc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
-  const pages = doc.getPages();
-  if (pages.length <= 2) return;
-
-  const frameBytes = fs.readFileSync(framePath);
-  const borderImg = await doc.embedPng(frameBytes);
-
-  for (let i = 0; i < pages.length; i++) {
-    const isCoverOrPromo = i === 0 || i === 1;
-    const isBackCover = i === pages.length - 1 && pages.length > 3;
-    if (isCoverOrPromo || isBackCover) continue;
-
-    const page = pages[i];
-    const { width, height } = page.getSize();
-    page.drawImage(borderImg, { x: 0, y: 0, width, height });
-  }
-
-  const outBytes = await doc.save();
-  fs.writeFileSync(pdfPath, outBytes);
-}
-
 module.exports = {
-  convertDocxToPdf,
-  applyPageBorderOverlay
+  convertDocxToPdf
 };

@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { convertDocxToPdf, applyPageBorderOverlay } = require('./docxToPdf');
+const { convertDocxToPdf } = require('./docxToPdf');
 const {
   injectQuestionsIntoTemplate,
   DEFAULT_MONTHLY_TEMPLATE_PATH
@@ -178,7 +178,6 @@ async function generateMonthlyQuiz(sourceFolderPath, monthLabel, onLog, options 
     try {
       log({ type: 'info', message: `📕 Converting English Monthly DOCX to PDF...` });
       await convertDocxToPdf(enDocx, enPdf);
-      try { await applyPageBorderOverlay(enPdf); } catch (_) {}
       log({ type: 'success', message: `✅ PDF created: ${path.basename(enPdf)}` });
       generatedFiles.push(enPdf);
     } catch (pdfErr) {
@@ -220,7 +219,6 @@ async function generateMonthlyQuiz(sourceFolderPath, monthLabel, onLog, options 
     try {
       log({ type: 'info', message: `📕 Converting Hindi Monthly DOCX to PDF...` });
       await convertDocxToPdf(hiDocx, hiPdf);
-      try { await applyPageBorderOverlay(hiPdf); } catch (_) {}
       log({ type: 'success', message: `✅ PDF created: ${path.basename(hiPdf)}` });
       generatedFiles.push(hiPdf);
     } catch (pdfErr) {
