@@ -12,6 +12,7 @@ const express = require('express');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const fs = require('fs');
+const os = require('os');
 const { spawn } = require('child_process');
 const multer = require('multer');
 const { chromium } = require('playwright');
@@ -99,6 +100,90 @@ const bannerUpload = multer({
     }
   },
   limits: { fileSize: 10 * 1024 * 1024 } // 10 MB
+});
+
+// ─── TEMPORARY UPLOAD STORAGE FOR PDF/DOCX GENERATOR (AUTO-CLEANED) ──────────
+const TEMP_UPLOAD_ROOT = path.join(os.tmpdir(), 'lms-automation-temp-uploads');
+
+function isTempUploadPath(targetPath) {
+  if (!targetPath) return false;
+  const resolvedRoot = path.resolve(TEMP_UPLOAD_ROOT);
+  const resolvedTarget = path.resolve(targetPath);
+  const rel = path.relative(resolvedRoot, resolvedTarget);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function cleanupTempUpload(targetPath) {
+  if (!isTempUploadPath(targetPath)) return false;
+  try {
+    const resolvedRoot = path.resolve(TEMP_UPLOAD_ROOT);
+    const resolvedTarget = path.resolve(targetPath);
+    const rel = path.relative(resolvedRoot, resolvedTarget);
+    const topSegment = rel.split(path.sep)[0];
+    if (!topSegment) return false;
+
+    const batchDir = path.join(resolvedRoot, topSegment);
+    if (fs.existsSync(batchDir)) {
+      fs.rmSync(batchDir, { recursive: true, force: true });
+      broadcastEvent({
+        type: 'pdf-gen-log',
+        message: '🧹 Removed temporary uploaded document(s) to save memory/disk space.'
+      });
+      return true;
+    }
+  } catch (err) {
+    console.error('[Temp Upload Cleanup Error]:', err.message);
+  }
+  return false;
+}
+
+function cleanupStaleTempUploads(maxAgeMs = 60 * 60 * 1000) {
+  try {
+    if (!fs.existsSync(TEMP_UPLOAD_ROOT)) return;
+    const now = Date.now();
+    for (const entry of fs.readdirSync(TEMP_UPLOAD_ROOT, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const fullPath = path.join(TEMP_UPLOAD_ROOT, entry.name);
+      try {
+        const stat = fs.statSync(fullPath);
+        if (now - stat.mtimeMs > maxAgeMs) {
+          fs.rmSync(fullPath, { recursive: true, force: true });
+        }
+      } catch {}
+    }
+  } catch {}
+}
+
+cleanupStaleTempUploads();
+
+const tempStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    if (!req._tempBatchDir) {
+      const batchId = `batch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      req._tempBatchDir = path.join(TEMP_UPLOAD_ROOT, batchId);
+    }
+    if (!fs.existsSync(req._tempBatchDir)) {
+      fs.mkdirSync(req._tempBatchDir, { recursive: true });
+    }
+    cb(null, req._tempBatchDir);
+  },
+  filename: (req, file, cb) => {
+    cb(null, path.basename(file.originalname));
+  }
+});
+
+const tempPdfGenUpload = multer({
+  storage: tempStorage,
+  fileFilter: (req, file, cb) => {
+    const isDocx = file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+                   file.originalname.endsWith('.docx');
+    if (isDocx) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only .docx files are allowed'));
+    }
+  },
+  limits: { fileSize: 50 * 1024 * 1024 } // 50 MB
 });
 
 // ─── SSE (SERVER-SENT EVENTS) REAL-TIME STREAMING & UPLOAD TRACKING ────────
@@ -666,11 +751,11 @@ function getCurrentGeneratedFiles() {
 
 /**
  * POST /api/pdf-gen/upload
- * Accepts uploaded .docx source file(s), saves to 'Daily PDF', 'Monthly PDF', or 'Quiz Document',
- * and returns the saved file info so it can be selected immediately.
+ * Accepts uploaded .docx source file(s), stages them in a temporary folder (not saved permanently),
+ * and returns the file info so it can be displayed and selected immediately before generation.
  */
 app.post('/api/pdf-gen/upload', (req, res) => {
-  upload.any()(req, res, (err) => {
+  tempPdfGenUpload.any()(req, res, (err) => {
     if (err) {
       return res.status(400).json({ error: err.message });
     }
@@ -680,18 +765,16 @@ app.post('/api/pdf-gen/upload', (req, res) => {
     }
 
     const uploaded = files.map(f => {
-      const destRel = f.destination
-        ? path.relative(ROOT_DIR, f.destination).replace(/\\/g, '/')
-        : 'Uploaded Documents';
       const parsedDate = parseDateFromFilename(f.originalname);
       broadcastEvent({
         type: 'pdf-gen-log',
-        message: `📥 Source file uploaded to ${destRel}: ${f.originalname} (${Math.round(f.size / 1024)} KB)`
+        message: `📥 Source file ready (temporary, auto-removed after generate): ${f.originalname} (${Math.round(f.size / 1024)} KB)`
       });
       return {
         name: f.originalname,
         path: f.path,
         size: f.size,
+        isTemp: true,
         date: parsedDate ? parsedDate.displayDate : null,
         dateLabel: parsedDate ? parsedDate.dayPart : null,
         monthFolder: parsedDate ? parsedDate.monthFolder : null,
@@ -699,17 +782,16 @@ app.post('/api/pdf-gen/upload', (req, res) => {
       };
     });
 
-    const primaryDest = files[0].destination
-      ? path.relative(ROOT_DIR, files[0].destination).replace(/\\/g, '/')
-      : 'Uploaded Documents/Monthly';
+    const batchDir = req._tempBatchDir || files[0].destination;
 
     res.json({
       success: true,
+      isTemp: true,
       files: uploaded,
       name: uploaded[0].name,
       path: uploaded[0].path,
-      folder: primaryDest,
-      folderPath: files[0].destination || path.join(ROOT_DIR, primaryDest),
+      folder: batchDir,
+      folderPath: batchDir,
       date: uploaded[0].date,
       monthLabel: uploaded[0].monthLabel
     });
@@ -950,6 +1032,8 @@ app.post('/api/pdf-gen/generate-daily', async (req, res) => {
       });
     }).catch(err => {
       broadcastEvent({ type: 'pdf-gen-error', message: err.message });
+    }).finally(() => {
+      cleanupTempUpload(resolvedPath);
     });
 
   } catch (err) {
@@ -1002,6 +1086,11 @@ const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner, makeBan
     console.error('Error in /api/pdf-gen/generate-daily-modern:', err);
     broadcastEvent({ type: 'pdf-gen-error', message: err.message });
     res.status(500).json({ error: err.message });
+  } finally {
+    if (req.body && req.body.filePath) {
+      const p = path.isAbsolute(req.body.filePath) ? req.body.filePath : path.join(ROOT_DIR, req.body.filePath);
+      cleanupTempUpload(p);
+    }
   }
 });
 
@@ -1079,6 +1168,8 @@ app.post('/api/pdf-gen/generate-monthly', async (req, res) => {
       });
     }).catch(err => {
       broadcastEvent({ type: 'pdf-gen-error', message: err.message });
+    }).finally(() => {
+      cleanupTempUpload(target);
     });
 
   } catch (err) {

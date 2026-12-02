@@ -1112,10 +1112,17 @@
               if (m.setCurrentGenerated && data.files) {
                 m.setCurrentGenerated(data.files);
               }
+              if (m.clearTempUploads) {
+                m.clearTempUploads(data.mode || 'all');
+              }
               m.loadPdfGenFiles();
             }).catch(() => {});
           } else if (data.type === 'pdf-gen-error') {
             appendLog(`❌ Generation Error: ${data.message}`, 'error');
+            import('./modules/pdfGenUI.js?v=15').then(m => {
+              if (m.clearTempUploads) m.clearTempUploads('all');
+              m.loadPdfGenFiles();
+            }).catch(() => {});
             setAgentStandupStage('error', {
               speaker: 'Alex — PDF Compiler',
               avatar: '❌',
