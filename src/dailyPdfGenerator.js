@@ -161,6 +161,13 @@ async function generateDailyQuiz(sourceFilePath, onLog) {
 
   log({ type: 'info', message: `📝 Injecting questions into CareersCloud daily template (preserving borders & graphics)...` });
 
+  const isLinux = process.platform !== 'win32';
+  const defaultBanners = {
+    1: 0,
+    [Math.max(3, Math.round(questions.length * 0.38))]: 1,
+    [Math.min(questions.length - 1, Math.round(questions.length * 0.72))]: 2
+  };
+
   try {
     injectQuestionsIntoTemplate({
       templatePath: DEFAULT_DAILY_TEMPLATE_PATH,
@@ -170,7 +177,8 @@ async function generateDailyQuiz(sourceFilePath, onLog) {
       isTopicWise: false,
       isHindi,
       tableMap: rawParsed.tableMap || {},
-      bannerAssignments: { 1: 0 } // Pass 1: Banner 0 (Daily CA) on Q1 only
+      includeBottomBanner: isLinux,
+      bannerAssignments: isLinux ? defaultBanners : { 1: 0 } // Linux/Render: single-pass with all 3 banners
     });
     log({ type: 'success', message: `✅ Daily Template preserved & updated: ${docxFilename}` });
   } catch (err) {
@@ -196,39 +204,41 @@ async function generateDailyQuiz(sourceFilePath, onLog) {
     await convertDocxToPdf(docxPath, pdfPath);
     log({ type: 'success', message: `✅ Daily PDF created: ${path.basename(pdfPath)}` });
 
-    // Layout audit: inspect actual Word layout from generated PDF
-    try {
-      const dataBuffer = fs.readFileSync(pdfPath);
-      const parser = new PDFParse(new Uint8Array(dataBuffer));
-      await parser.load();
-      const textResult = await parser.getText();
+    // Layout audit: inspect actual Word layout from generated PDF (Windows Word COM only; Linux already uses single pass)
+    if (!isLinux) {
+      try {
+        const dataBuffer = fs.readFileSync(pdfPath);
+        const parser = new PDFParse(new Uint8Array(dataBuffer));
+        await parser.load();
+        const textResult = await parser.getText();
 
-      // 1. Identify optimal question candidates and assign Banner 1 & Banner 2
-      const { midPick, latePick, bannerAssignments } = selectDailySideBanners(questions.length, textResult);
+        // 1. Identify optimal question candidates and assign Banner 1 & Banner 2
+        const { midPick, latePick, bannerAssignments } = selectDailySideBanners(questions.length, textResult);
 
-      // 4. Pass 2: Re-inject with layout-verified banner assignments (bottom promotional banner always included)
-      if (midPick || latePick) {
-        log({
-          type: 'info',
-          message: `🎯 Applying safe banner placement: ${Object.entries(bannerAssignments).map(([q, b]) => `Banner ${b} on Q${q}`).join(', ')}`
-        });
-        injectQuestionsIntoTemplate({
-          templatePath: DEFAULT_DAILY_TEMPLATE_PATH,
-          questions,
-          dateString: rawParsed.dateString,
-          outputPath: docxPath,
-          isTopicWise: false,
-          isHindi,
-          tableMap: rawParsed.tableMap || {},
-          includeBottomBanner: true,
-          bannerAssignments
-        });
-        await convertDocxToPdf(docxPath, pdfPath);
+        // 4. Pass 2: Re-inject with layout-verified banner assignments (bottom promotional banner always included)
+        if (midPick || latePick) {
+          log({
+            type: 'info',
+            message: `🎯 Applying safe banner placement: ${Object.entries(bannerAssignments).map(([q, b]) => `Banner ${b} on Q${q}`).join(', ')}`
+          });
+          injectQuestionsIntoTemplate({
+            templatePath: DEFAULT_DAILY_TEMPLATE_PATH,
+            questions,
+            dateString: rawParsed.dateString,
+            outputPath: docxPath,
+            isTopicWise: false,
+            isHindi,
+            tableMap: rawParsed.tableMap || {},
+            includeBottomBanner: true,
+            bannerAssignments
+          });
+          await convertDocxToPdf(docxPath, pdfPath);
 
-        log({ type: 'success', message: `✅ Daily PDF verified and updated with safe banner placement: ${path.basename(pdfPath)}` });
+          log({ type: 'success', message: `✅ Daily PDF verified and updated with safe banner placement: ${path.basename(pdfPath)}` });
+        }
+      } catch (auditErr) {
+        log({ type: 'warn', message: `⚠️ Layout audit note: ${auditErr.message}` });
       }
-    } catch (auditErr) {
-      log({ type: 'warn', message: `⚠️ Layout audit note: ${auditErr.message}` });
     }
     try {
       await applyPageBorderOverlay(pdfPath);
@@ -284,6 +294,13 @@ async function generateFromParsedQuiz(quizData, onLog) {
 
   log({ type: 'info', message: `📝 Injecting questions into CareersCloud daily template...` });
 
+  const isLinux = process.platform !== 'win32';
+  const defaultBanners = {
+    1: 0,
+    [Math.max(3, Math.round(questions.length * 0.38))]: 1,
+    [Math.min(questions.length - 1, Math.round(questions.length * 0.72))]: 2
+  };
+
   try {
     injectQuestionsIntoTemplate({
       templatePath: DEFAULT_DAILY_TEMPLATE_PATH,
@@ -294,7 +311,7 @@ async function generateFromParsedQuiz(quizData, onLog) {
       isHindi,
       tableMap: quizData.tableMap || {},
       includeBottomBanner: true,
-      bannerAssignments: { 1: 0 }
+      bannerAssignments: isLinux ? defaultBanners : { 1: 0 }
     });
     log({ type: 'success', message: `✅ Daily Template preserved & updated: ${docxFilename}` });
   } catch (err) {
@@ -315,31 +332,33 @@ async function generateFromParsedQuiz(quizData, onLog) {
     await convertDocxToPdf(docxPath, pdfPath);
     log({ type: 'success', message: `✅ Daily PDF created: ${path.basename(pdfPath)}` });
 
-    // Layout audit
-    try {
-      const dataBuffer = fs.readFileSync(pdfPath);
-      const parser = new PDFParse(new Uint8Array(dataBuffer));
-      await parser.load();
-      const textResult = await parser.getText();
+    // Layout audit (Windows Word COM only; Linux already uses single pass)
+    if (!isLinux) {
+      try {
+        const dataBuffer = fs.readFileSync(pdfPath);
+        const parser = new PDFParse(new Uint8Array(dataBuffer));
+        await parser.load();
+        const textResult = await parser.getText();
 
-      const { midPick, latePick, bannerAssignments } = selectDailySideBanners(questions.length, textResult);
+        const { midPick, latePick, bannerAssignments } = selectDailySideBanners(questions.length, textResult);
 
-      if (midPick || latePick) {
-        injectQuestionsIntoTemplate({
-          templatePath: DEFAULT_DAILY_TEMPLATE_PATH,
-          questions,
-          dateString: title,
-          outputPath: docxPath,
-          isTopicWise: false,
-          isHindi,
-          tableMap: quizData.tableMap || {},
-          includeBottomBanner: true,
-          bannerAssignments
-        });
-        await convertDocxToPdf(docxPath, pdfPath);
+        if (midPick || latePick) {
+          injectQuestionsIntoTemplate({
+            templatePath: DEFAULT_DAILY_TEMPLATE_PATH,
+            questions,
+            dateString: title,
+            outputPath: docxPath,
+            isTopicWise: false,
+            isHindi,
+            tableMap: quizData.tableMap || {},
+            includeBottomBanner: true,
+            bannerAssignments
+          });
+          await convertDocxToPdf(docxPath, pdfPath);
+        }
+      } catch (auditErr) {
+        // Keep existing PDF
       }
-    } catch (auditErr) {
-      // Keep existing PDF
     }
     try {
       await applyPageBorderOverlay(pdfPath);

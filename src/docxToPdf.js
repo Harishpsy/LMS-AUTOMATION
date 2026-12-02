@@ -112,31 +112,34 @@ async function applyPageBorderOverlay(pdfPath) {
   const framePath = path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame.png');
   if (!fs.existsSync(framePath) || !fs.existsSync(pdfPath)) return;
 
-  const { PDFDocument } = require('pdf-lib');
+  const { PDFDocument, PDFName, PDFArray } = require('pdf-lib');
   const srcBytes = fs.readFileSync(pdfPath);
-  const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
-  const pages = srcDoc.getPages();
+  const doc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+  const pages = doc.getPages();
   if (pages.length <= 2) return;
 
-  const outDoc = await PDFDocument.create();
   const frameBytes = fs.readFileSync(framePath);
-  const borderImg = await outDoc.embedPng(frameBytes);
+  const borderImg = await doc.embedPng(frameBytes);
 
   for (let i = 0; i < pages.length; i++) {
-    const srcPage = pages[i];
-    const { width, height } = srcPage.getSize();
     const isCoverOrPromo = i === 0 || i === 1;
     const isBackCover = i === pages.length - 1 && pages.length > 3;
+    if (isCoverOrPromo || isBackCover) continue;
 
-    const [embeddedPage] = await outDoc.embedPages([srcPage]);
-    const newPage = outDoc.addPage([width, height]);
-    if (!isCoverOrPromo && !isBackCover) {
-      newPage.drawImage(borderImg, { x: 0, y: 0, width, height });
+    const page = pages[i];
+    const { width, height } = page.getSize();
+    page.drawImage(borderImg, { x: 0, y: 0, width, height });
+
+    // Move the newly appended border stream to index 0 so it renders behind page content
+    const contents = page.node.get(PDFName.of('Contents'));
+    if (contents instanceof PDFArray && contents.size() > 1) {
+      const last = contents.get(contents.size() - 1);
+      contents.remove(contents.size() - 1);
+      contents.insert(0, last);
     }
-    newPage.drawPage(embeddedPage, { x: 0, y: 0, width, height });
   }
 
-  const outBytes = await outDoc.save();
+  const outBytes = await doc.save();
   fs.writeFileSync(pdfPath, outBytes);
 }
 
