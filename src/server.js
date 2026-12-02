@@ -1218,21 +1218,50 @@ app.post('/api/pdf-gen/generate-from-parsed', async (req, res) => {
   }
 });
 
+function findFileInDirByName(dir, targetName) {
+  if (!fs.existsSync(dir)) return null;
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const ent of entries) {
+    const full = path.join(dir, ent.name);
+    if (ent.isFile() && ent.name === targetName) return full;
+    if (ent.isDirectory()) {
+      const found = findFileInDirByName(full, targetName);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function resolveDownloadFilePath(rawPath) {
+  const direct = path.isAbsolute(rawPath) ? rawPath : path.join(ROOT_DIR, rawPath);
+  if (fs.existsSync(direct)) return direct;
+  const baseName = path.basename(rawPath);
+  if (baseName) {
+    const fallback = findFileInDirByName(OUTPUT_DIR, baseName);
+    if (fallback && fs.existsSync(fallback)) return fallback;
+  }
+  return null;
+}
+
 /**
  * GET /api/pdf-gen/download
- * Download a generated docx file
+ * Download a generated docx/pdf file
  */
 app.get('/api/pdf-gen/download', (req, res) => {
   try {
     const rawPath = req.query.path;
     if (!rawPath) return res.status(400).send('Path is required');
 
-    const resolvedPath = path.isAbsolute(rawPath) ? rawPath : path.join(ROOT_DIR, rawPath);
-    if (!fs.existsSync(resolvedPath)) {
+    const resolvedPath = resolveDownloadFilePath(rawPath);
+    if (!resolvedPath) {
       return res.status(404).send('File not found');
     }
 
-    res.download(resolvedPath);
+    res.download(resolvedPath, path.basename(resolvedPath), (err) => {
+      if (err && !res.headersSent) {
+        res.status(500).send(err.message);
+      }
+    });
   } catch (err) {
     res.status(500).send(err.message);
   }
@@ -1263,8 +1292,8 @@ app.get('/api/pdf-gen/download-pdf', async (req, res) => {
     const rawPath = req.query.path;
     if (!rawPath) return res.status(400).send('Path is required');
 
-    const resolvedPath = path.isAbsolute(rawPath) ? rawPath : path.join(ROOT_DIR, rawPath);
-    if (!fs.existsSync(resolvedPath)) {
+    const resolvedPath = resolveDownloadFilePath(rawPath);
+    if (!resolvedPath) {
       return res.status(404).send('Source file not found');
     }
 

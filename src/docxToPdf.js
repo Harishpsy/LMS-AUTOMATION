@@ -75,15 +75,35 @@ function findLibreOfficeBinary() {
 }
 
 function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
+  const os = require('os');
   const outDir = path.dirname(resolvedPdf);
   fs.mkdirSync(outDir, { recursive: true });
 
+  // Use an isolated temporary user profile per conversion to avoid LibreOffice lock/hangs on Render/Docker
+  const profileDir = path.join(os.tmpdir(), `lo_profile_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  const profileUrl = `file://${profileDir.replace(/\\/g, '/')}`;
+
   const expectedOut = path.join(outDir, path.basename(resolvedDocx).replace(/\.docx$/i, '.pdf'));
-  const args = ['--headless', '--convert-to', 'pdf', '--outdir', outDir, resolvedDocx];
+  const args = [
+    '--headless',
+    '--norestore',
+    '--invisible',
+    '--nodefault',
+    '--nofirststartwizard',
+    '--nolockcheck',
+    `-env:UserInstallation=${profileUrl}`,
+    '--convert-to', 'pdf',
+    '--outdir', outDir,
+    resolvedDocx
+  ];
   const bin = findLibreOfficeBinary();
 
   return new Promise((resolve, reject) => {
     execFile(bin, args, { timeout: timeoutMs }, (error, stdout, stderr) => {
+      try {
+        fs.rmSync(profileDir, { recursive: true, force: true });
+      } catch {}
+
       if (error) {
         if (error.killed) {
           return reject(new Error(`LibreOffice PDF Conversion timed out after ${timeoutMs / 1000}s`));
