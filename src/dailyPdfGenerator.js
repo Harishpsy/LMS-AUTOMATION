@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { PDFParse } = require('pdf-parse');
-const { convertDocxToPdf } = require('./docxToPdf');
+const { convertDocxToPdf, applyPageBorderOverlay } = require('./docxToPdf');
 const {
   injectQuestionsIntoTemplate,
   DEFAULT_DAILY_TEMPLATE_PATH
@@ -230,6 +230,9 @@ async function generateDailyQuiz(sourceFilePath, onLog) {
     } catch (auditErr) {
       log({ type: 'warn', message: `⚠️ Layout audit note: ${auditErr.message}` });
     }
+    try {
+      await applyPageBorderOverlay(pdfPath);
+    } catch (_) {}
   } catch (pdfErr) {
     log({ type: 'warn', message: `⚠️ Note: PDF will be generated on download (${pdfErr.message})` });
     // Guarantee that DOCX has all promotional banners even if PDF engine was skipped
@@ -338,6 +341,9 @@ async function generateFromParsedQuiz(quizData, onLog) {
     } catch (auditErr) {
       // Keep existing PDF
     }
+    try {
+      await applyPageBorderOverlay(pdfPath);
+    } catch (_) {}
   } catch (pdfErr) {
     log({ type: 'warn', message: `⚠️ Note: PDF will be generated on download (${pdfErr.message})` });
     // Guarantee that DOCX has all promotional banners even if PDF engine was skipped
