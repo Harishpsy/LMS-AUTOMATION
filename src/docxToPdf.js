@@ -74,68 +74,16 @@ function findLibreOfficeBinary() {
   return 'soffice';
 }
 
-async function applyPageBorderOverlay(pdfPath) {
-  const framePath = path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame.png');
-  if (!fs.existsSync(framePath) || !fs.existsSync(pdfPath)) return;
-
-  const { PDFDocument } = require('pdf-lib');
-  const srcBytes = fs.readFileSync(pdfPath);
-  const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
-  const pages = srcDoc.getPages();
-  if (pages.length <= 2) return;
-
-  const outDoc = await PDFDocument.create();
-  const frameBytes = fs.readFileSync(framePath);
-  const borderImg = await outDoc.embedPng(frameBytes);
-
-  for (let i = 0; i < pages.length; i++) {
-    const srcPage = pages[i];
-    const { width, height } = srcPage.getSize();
-    const isCoverOrPromo = i === 0 || i === 1;
-    const isBackCover = i === pages.length - 1 && pages.length > 3;
-
-    const [embeddedPage] = await outDoc.embedPages([srcPage]);
-    const newPage = outDoc.addPage([width, height]);
-    if (!isCoverOrPromo && !isBackCover) {
-      newPage.drawImage(borderImg, { x: 0, y: 0, width, height });
-    }
-    newPage.drawPage(embeddedPage, { x: 0, y: 0, width, height });
-  }
-
-  const outBytes = await outDoc.save();
-  fs.writeFileSync(pdfPath, outBytes);
-}
-
 function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
-  const os = require('os');
   const outDir = path.dirname(resolvedPdf);
   fs.mkdirSync(outDir, { recursive: true });
 
-  // Use an isolated temporary user profile per conversion to avoid LibreOffice lock/hangs on Render/Docker
-  const profileDir = path.join(os.tmpdir(), `lo_profile_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-  const profileUrl = `file://${profileDir.replace(/\\/g, '/')}`;
-
   const expectedOut = path.join(outDir, path.basename(resolvedDocx).replace(/\.docx$/i, '.pdf'));
-  const args = [
-    '--headless',
-    '--norestore',
-    '--invisible',
-    '--nodefault',
-    '--nofirststartwizard',
-    '--nolockcheck',
-    `-env:UserInstallation=${profileUrl}`,
-    '--convert-to', 'pdf',
-    '--outdir', outDir,
-    resolvedDocx
-  ];
+  const args = ['--headless', '--convert-to', 'pdf', '--outdir', outDir, resolvedDocx];
   const bin = findLibreOfficeBinary();
 
   return new Promise((resolve, reject) => {
     execFile(bin, args, { timeout: timeoutMs }, (error, stdout, stderr) => {
-      try {
-        fs.rmSync(profileDir, { recursive: true, force: true });
-      } catch {}
-
       if (error) {
         if (error.killed) {
           return reject(new Error(`LibreOffice PDF Conversion timed out after ${timeoutMs / 1000}s`));
@@ -151,12 +99,7 @@ function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
       }
 
       if (fs.existsSync(resolvedPdf) && fs.statSync(resolvedPdf).size > 0) {
-        applyPageBorderOverlay(resolvedPdf)
-          .then(() => resolve(resolvedPdf))
-          .catch((overlayErr) => {
-            console.warn('[docxToPdf] Border overlay skipped:', overlayErr.message);
-            resolve(resolvedPdf);
-          });
+        resolve(resolvedPdf);
       } else {
         reject(new Error(`LibreOffice PDF file was not created or is empty. Output: ${stdout}`));
       }

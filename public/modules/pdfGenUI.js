@@ -11,9 +11,7 @@ let pdfGenState = {
   monthlySources: [],
   quizDocSources: [],
   currentGenerated: [],
-  generated: { daily: [], monthly: [], parsed: [] },
-  tempDailyUpload: null,
-  tempMonthlyUpload: null
+  generated: { daily: [], monthly: [], parsed: [] }
 };
 
 let getParsedDataFn = null;
@@ -27,38 +25,6 @@ export function setCurrentGenerated(files) {
 
 let selectedUploadFile = null;
 let selectedMonthlyUploadFiles = [];
-
-export function clearTempUploads(mode = 'all') {
-  if (mode === 'all' || mode === 'daily') {
-    pdfGenState.tempDailyUpload = null;
-    selectedUploadFile = null;
-    const genInput = document.getElementById('genFileUploadInput');
-    if (genInput) genInput.value = '';
-    const genName = document.getElementById('genUploadedFileName');
-    if (genName) {
-      genName.textContent = '';
-      genName.classList.add('hidden');
-    }
-    const btnUploadGen = document.getElementById('btnUploadAndGenerate');
-    if (btnUploadGen) btnUploadGen.disabled = true;
-  }
-
-  if (mode === 'all' || mode === 'monthly') {
-    pdfGenState.tempMonthlyUpload = null;
-    selectedMonthlyUploadFiles = [];
-    const monthlyInput = document.getElementById('monthlyFileUploadInput');
-    if (monthlyInput) monthlyInput.value = '';
-    const monthlyName = document.getElementById('monthlyUploadedFileName');
-    if (monthlyName) {
-      monthlyName.textContent = '';
-      monthlyName.classList.add('hidden');
-    }
-    const btnMonthlyUploadGen = document.getElementById('btnMonthlyUploadAndGenerate');
-    if (btnMonthlyUploadGen) btnMonthlyUploadGen.disabled = true;
-  }
-
-  renderPdfSources();
-}
 
 export function initPdfGenerator(options = {}) {
   getParsedDataFn = options.getParsedData || null;
@@ -334,10 +300,10 @@ export function initPdfGenerator(options = {}) {
 }
 
 /**
- * Upload a source docx file temporarily (auto-removed after generation)
+ * Upload a source docx file to Uploaded Documents/Daily folder
  */
 export async function uploadSourceFile(file, { autoSelect = true } = {}) {
-  appendLog(`📤 Uploading "${file.name}" (temporary — will auto-remove after generate)...`, 'info');
+  appendLog(`📤 Uploading source file "${file.name}" to Uploaded Documents/Daily folder...`, 'info');
   const formData = new FormData();
   formData.append('docxFile', file);
 
@@ -349,14 +315,7 @@ export async function uploadSourceFile(file, { autoSelect = true } = {}) {
   const result = await res.json();
   if (!res.ok) throw new Error(result.error || 'Failed to upload source file');
 
-  pdfGenState.tempDailyUpload = {
-    name: result.name,
-    path: result.path,
-    size: result.files?.[0]?.size || file.size,
-    isTemp: true
-  };
-
-  appendLog(`✅ "${result.name}" ready! Click Generate to process (original will be removed afterward).`, 'success');
+  appendLog(`✅ Uploaded "${result.name}" successfully to Uploaded Documents/Daily!`, 'success');
   await loadPdfGenFiles();
 
   if (autoSelect) {
@@ -370,14 +329,14 @@ export async function uploadSourceFile(file, { autoSelect = true } = {}) {
 }
 
 /**
- * Upload source docx file(s) temporarily for Monthly generation (auto-removed after generation)
+ * Upload source docx file(s) to Uploaded Documents/Monthly folder
  */
 export async function uploadMonthlyFiles(files, { autoSelect = true, monthLabel = '' } = {}) {
   const fileArray = Array.isArray(files) ? files : Array.from(files || []);
   if (fileArray.length === 0) return null;
 
   const monthParam = monthLabel ? `&month=${encodeURIComponent(monthLabel)}` : '';
-  appendLog(`📤 Uploading ${fileArray.length} file(s) (temporary — will auto-remove after generate)...`, 'info');
+  appendLog(`📤 Uploading ${fileArray.length} file(s) to Uploaded Documents/Monthly${monthLabel ? ` (${monthLabel})` : ''}...`, 'info');
   const formData = new FormData();
   fileArray.forEach(f => formData.append('docxFiles', f));
 
@@ -389,28 +348,29 @@ export async function uploadMonthlyFiles(files, { autoSelect = true, monthLabel 
   const result = await res.json();
   if (!res.ok) throw new Error(result.error || 'Failed to upload monthly file(s)');
 
-  const targetVal = (fileArray.length === 1 && result.path) ? result.path : (result.folderPath || result.folder || result.path);
-  const displayName = fileArray.length === 1 ? fileArray[0].name : `${fileArray.length} uploaded files`;
-
-  pdfGenState.tempMonthlyUpload = {
-    name: displayName,
-    path: targetVal,
-    files: result.files || [],
-    monthLabel: result.monthLabel || monthLabel,
-    count: fileArray.length,
-    isTemp: true
-  };
+  // Track recently uploaded files for visual highlighting
+  pdfGenState.recentUploads = pdfGenState.recentUploads || new Set();
+  fileArray.forEach(f => pdfGenState.recentUploads.add(f.name));
 
   const countStr = fileArray.length === 1 ? `"${fileArray[0].name}"` : `${fileArray.length} files`;
   const dateStr = result.date ? ` (Date: ${result.date})` : '';
-  appendLog(`✅ ${countStr}${dateStr} ready! Click Generate to compile (originals will be removed afterward).`, 'success');
+  appendLog(`✅ Uploaded ${countStr}${dateStr} successfully into ${result.folder || 'Monthly folder'}!`, 'success');
 
   await loadPdfGenFiles();
 
   if (autoSelect) {
     const monthlySelect = document.getElementById('monthlySourceSelect');
     if (monthlySelect) {
-      const matchedOpt = Array.from(monthlySelect.options).find(o => o.value === targetVal);
+      const targetVal = (fileArray.length === 1 && result.path) ? result.path : (result.folder || result.path);
+      const normTarget = String(targetVal).replace(/\\/g, '/').toLowerCase();
+      const normAbs = result.folderPath ? String(result.folderPath).replace(/\\/g, '/').toLowerCase() : '';
+      const matchedOpt = Array.from(monthlySelect.options).find(o => {
+        const normOpt = String(o.value).replace(/\\/g, '/').toLowerCase();
+        return normOpt === normTarget ||
+               (normAbs && normOpt === normAbs) ||
+               normOpt.endsWith('/' + normTarget) ||
+               normTarget.endsWith('/' + normOpt);
+      });
       if (matchedOpt) {
         monthlySelect.value = matchedOpt.value;
         monthlySelect.dispatchEvent(new Event('change'));
@@ -429,13 +389,7 @@ export async function loadPdfGenFiles() {
     const res = await fetch('/api/pdf-gen/files');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const prevTempDaily = pdfGenState.tempDailyUpload || null;
-    const prevTempMonthly = pdfGenState.tempMonthlyUpload || null;
-    pdfGenState = {
-      ...data,
-      tempDailyUpload: prevTempDaily,
-      tempMonthlyUpload: prevTempMonthly
-    };
+    pdfGenState = data;
     renderPdfSources();
     renderGeneratedFiles();
   } catch (err) {
@@ -446,18 +400,7 @@ export async function loadPdfGenFiles() {
 function renderPdfSources() {
   const select = document.getElementById('pdfSourceSelect');
   if (select) {
-    const prevVal = select.value;
     select.innerHTML = '';
-
-    if (pdfGenState.tempDailyUpload && pdfGenState.tempDailyUpload.path) {
-      const optGroupTemp = document.createElement('optgroup');
-      optGroupTemp.label = '⚡ Uploaded (Auto-removed after generate)';
-      const optTemp = document.createElement('option');
-      optTemp.value = pdfGenState.tempDailyUpload.path;
-      optTemp.textContent = `📄 ${pdfGenState.tempDailyUpload.name}`;
-      optGroupTemp.appendChild(optTemp);
-      select.appendChild(optGroupTemp);
-    }
 
     const optGroupDaily = document.createElement('optgroup');
     optGroupDaily.label = '📁 Daily PDF Folder';
@@ -478,34 +421,12 @@ function renderPdfSources() {
       optGroupQuiz.appendChild(opt);
     });
     select.appendChild(optGroupQuiz);
-
-    if (pdfGenState.tempDailyUpload && pdfGenState.tempDailyUpload.path) {
-      select.value = pdfGenState.tempDailyUpload.path;
-    } else if (prevVal && Array.from(select.options).some(o => o.value === prevVal)) {
-      select.value = prevVal;
-    }
   }
 
   const monthlySelect = document.getElementById('monthlySourceSelect');
   if (monthlySelect) {
     const prevVal = monthlySelect.value;
     monthlySelect.innerHTML = '';
-
-    if (pdfGenState.tempMonthlyUpload && pdfGenState.tempMonthlyUpload.path) {
-      const tempM = pdfGenState.tempMonthlyUpload;
-      const optGroupTemp = document.createElement('optgroup');
-      optGroupTemp.label = '⚡ Uploaded (Auto-removed after generate)';
-      const optTemp = document.createElement('option');
-      optTemp.value = tempM.path;
-      optTemp.dataset.type = 'temp-upload';
-      optTemp.dataset.monthLabel = tempM.monthLabel || '';
-      optTemp.dataset.displayDate = tempM.name;
-      optTemp.dataset.fileName = tempM.name;
-      optTemp.dataset.count = String(tempM.count || 1);
-      optTemp.textContent = `⚡ ${tempM.name} (${tempM.count || 1} file${(tempM.count || 1) > 1 ? 's' : ''})`;
-      optGroupTemp.appendChild(optTemp);
-      monthlySelect.appendChild(optGroupTemp);
-    }
 
     const dailyCount = (pdfGenState.dailySources || []).length;
 
@@ -567,10 +488,8 @@ function renderPdfSources() {
     }
     monthlySelect.appendChild(dailyGroup);
 
-    // Restore previous selection if still valid, or default to temp upload / first month consolidation
-    if (pdfGenState.tempMonthlyUpload && pdfGenState.tempMonthlyUpload.path) {
-      monthlySelect.value = pdfGenState.tempMonthlyUpload.path;
-    } else if (prevVal && Array.from(monthlySelect.options).some(o => o.value === prevVal)) {
+    // Restore previous selection if still valid, or default to first month consolidation
+    if (prevVal && Array.from(monthlySelect.options).some(o => o.value === prevVal)) {
       monthlySelect.value = prevVal;
     } else if (pdfGenState.monthlyGroups && pdfGenState.monthlyGroups.length > 0) {
       monthlySelect.value = pdfGenState.monthlyGroups[0].path;
@@ -628,15 +547,7 @@ function renderMonthlyTreeDropdown() {
     const selOpt = monthlySelect.options[monthlySelect.selectedIndex];
     if (!selOpt || !selectedTextEl) return;
 
-    if (selOpt.dataset.type === 'temp-upload') {
-      const count = parseInt(selOpt.dataset.count || '1', 10);
-      selectedTextEl.innerHTML = `
-        <span style="font-weight: 700; color: #34d399;">⚡ ${escapeHtml(selOpt.dataset.fileName || 'Uploaded File')}</span>
-        <span style="font-size: 11px; font-weight: 700; background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.35); padding: 2px 8px; border-radius: 12px; margin-left: 6px; white-space: nowrap; flex-shrink: 0;">
-          ${count} file${count > 1 ? 's' : ''} · Temp
-        </span>
-      `;
-    } else if (selOpt.dataset.type === 'month-folder') {
+    if (selOpt.dataset.type === 'month-folder') {
       const g = groups.find(grp => grp.path === selOpt.value);
       const count = g ? g.count : (selOpt.dataset.count || '');
       const qCount = g ? (g.totalQuestions || g.count * 30) : '';
@@ -686,32 +597,6 @@ function renderMonthlyTreeDropdown() {
     } else {
       closeDropdown();
     }
-  }
-
-  // 0. Temporary Uploaded Monthly File(s)
-  if (pdfGenState.tempMonthlyUpload && pdfGenState.tempMonthlyUpload.path) {
-    const tempM = pdfGenState.tempMonthlyUpload;
-    const tempRow = document.createElement('div');
-    tempRow.className = 'tree-month-row';
-    if (monthlySelect.value === tempM.path) tempRow.classList.add('selected');
-    tempRow.style.borderLeft = '3px solid #10b981';
-    tempRow.innerHTML = `
-      <div style="flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow: hidden;">
-        <span style="font-weight: 700; font-size: 13px; color: #34d399; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-          ⚡ ${escapeHtml(tempM.name)}
-        </span>
-        <span style="font-size: 10px; font-weight: 700; background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.35); padding: 2px 8px; border-radius: 10px; white-space: nowrap; flex-shrink: 0;">
-          ${tempM.count || 1} file${(tempM.count || 1) > 1 ? 's' : ''} · Auto-clean
-        </span>
-      </div>
-    `;
-    tempRow.addEventListener('click', () => {
-      monthlySelect.value = tempM.path;
-      monthlySelect.dispatchEvent(new Event('change'));
-      syncTriggerText();
-      closeDropdown();
-    });
-    menu.appendChild(tempRow);
   }
 
   // 1. Month Groups (e.g. October 2026, November 2026)
@@ -1131,8 +1016,6 @@ async function onGenerateModernPdf() {
   } finally {
     btn.disabled = false;
     btn.innerText = '✨ Generate Modern PDF';
-    clearTempUploads('daily');
-    loadPdfGenFiles();
   }
 }
 
