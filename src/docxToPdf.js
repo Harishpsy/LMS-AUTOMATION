@@ -109,10 +109,13 @@ function convertWithLibreOffice(resolvedDocx, resolvedPdf, timeoutMs) {
 
 async function applyPageBorderOverlay(pdfPath) {
   if (process.platform === 'win32') return;
-  const framePath = path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame.png');
+  const transparentFramePath = path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame_transparent.png');
+  const framePath = fs.existsSync(transparentFramePath)
+    ? transparentFramePath
+    : path.join(__dirname, '..', 'public', 'assets', 'modern', 'page_frame.png');
   if (!fs.existsSync(framePath) || !fs.existsSync(pdfPath)) return;
 
-  const { PDFDocument, PDFName, PDFArray } = require('pdf-lib');
+  const { PDFDocument } = require('pdf-lib');
   const srcBytes = fs.readFileSync(pdfPath);
   const doc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
   const pages = doc.getPages();
@@ -129,14 +132,6 @@ async function applyPageBorderOverlay(pdfPath) {
     const page = pages[i];
     const { width, height } = page.getSize();
     page.drawImage(borderImg, { x: 0, y: 0, width, height });
-
-    // Move the newly appended border stream to index 0 so it renders behind page content
-    const contents = page.node.get(PDFName.of('Contents'));
-    if (contents instanceof PDFArray && contents.size() > 1) {
-      const last = contents.get(contents.size() - 1);
-      contents.remove(contents.size() - 1);
-      contents.insert(0, last);
-    }
   }
 
   const outBytes = await doc.save();

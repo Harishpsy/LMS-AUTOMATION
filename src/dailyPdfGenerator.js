@@ -180,6 +180,12 @@ async function generateDailyQuiz(sourceFilePath, onLog) {
       includeBottomBanner: isLinux,
       bannerAssignments: isLinux ? defaultBanners : { 1: 0 } // Linux/Render: single-pass with all 3 banners
     });
+    if (isLinux) {
+      log({
+        type: 'info',
+        message: `🎯 Applying banner placement: ${Object.entries(defaultBanners).map(([q, b]) => `Banner ${b} on Q${q}`).join(', ')}`
+      });
+    }
     log({ type: 'success', message: `✅ Daily Template preserved & updated: ${docxFilename}` });
   } catch (err) {
     log({ type: 'warn', message: `⚠️ Fallback to standard docx builder: ${err.message}` });
@@ -313,6 +319,12 @@ async function generateFromParsedQuiz(quizData, onLog) {
       includeBottomBanner: true,
       bannerAssignments: isLinux ? defaultBanners : { 1: 0 }
     });
+    if (isLinux) {
+      log({
+        type: 'info',
+        message: `🎯 Applying banner placement: ${Object.entries(defaultBanners).map(([q, b]) => `Banner ${b} on Q${q}`).join(', ')}`
+      });
+    }
     log({ type: 'success', message: `✅ Daily Template preserved & updated: ${docxFilename}` });
   } catch (err) {
     log({ type: 'warn', message: `⚠️ Fallback to standard docx builder: ${err.message}` });
