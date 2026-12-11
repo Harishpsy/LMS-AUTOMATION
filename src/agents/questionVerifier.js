@@ -66,6 +66,7 @@ function extractGroundTruth(filePath) {
 
     // Scan backwards from Answer to find Option 1 and Question Header
     let qStartIdx = -1;
+    let fallbackQStartIdx = -1;
     let firstOptIdx = -1;
     let tablesInQ = [];
 
@@ -74,22 +75,26 @@ function extractGroundTruth(filePath) {
       if (lines[k].startsWith('__TABLE_PLACEHOLDER_')) {
         tablesInQ.push(lines[k]);
       }
-      if (/^1\s*[\)\]\.]/.test(kClean)) {
+      if (firstOptIdx === -1 && /^1\s*[\)\]\.]/.test(kClean)) {
         if (/^1\s*[\)\]]/.test(kClean) || (k + 1 < ansIdx && /^2\s*[\)\]\.]/.test(lines[k + 1].replace(/\*\*/g, '').trim()))) {
           firstOptIdx = k;
         }
       }
       const qm = kClean.match(/^(\d{1,4})\.\s*(.+)/);
       if (qm) {
-        // Match if continuous numbering matches currentQNum OR if we reached before firstOptIdx (topic reset)
-        if (parseInt(qm[1], 10) === currentQNum || (firstOptIdx !== -1 && k < firstOptIdx)) {
+        const num = parseInt(qm[1], 10);
+        const prevClean = k - 1 >= prevBoundary ? lines[k - 1].replace(/\*\*/g, '').trim() : '';
+        const isNumberedStatement = num >= 2 && num <= 9 && new RegExp(`^${num - 1}\\.\\s+`).test(prevClean);
+        if (num === currentQNum && !isNumberedStatement) {
           qStartIdx = k;
           break;
+        } else if (firstOptIdx !== -1 && k < firstOptIdx && !isNumberedStatement) {
+          fallbackQStartIdx = k;
         }
       }
     }
 
-    if (qStartIdx === -1) qStartIdx = prevBoundary;
+    if (qStartIdx === -1) qStartIdx = fallbackQStartIdx !== -1 ? fallbackQStartIdx : prevBoundary;
     if (firstOptIdx === -1) firstOptIdx = ansIdx;
 
     // 1. Question Prompt Text + Any Statements (A, B, C...)

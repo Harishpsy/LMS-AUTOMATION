@@ -974,6 +974,8 @@ app.post('/api/pdf-gen/generate-daily-modern', async (req, res) => {
     try {
       delete require.cache[require.resolve('./modernPdfGenerator')];
       delete require.cache[require.resolve('./modernPdfPaginate')];
+      delete require.cache[require.resolve('./quizParser')];
+      delete require.cache[require.resolve('./agents/questionVerifier')];
     } catch {}
     const { generateModernDailyPdf } = require('./modernPdfGenerator');
 const { listDailyBanners, resolveBannerFile, replaceBanner, resetBanner, makeBannerDefault, restoreOriginalBanner } = require('./dailyBannerManager');

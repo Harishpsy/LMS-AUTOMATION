@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
+const { XMLParser } = require('fast-xml-parser');
 const { safeWriteFileSync } = require('./docxXmlHelpers');
 const {
   Document,
@@ -317,15 +318,84 @@ function styleAffairsCloudTable(tblXml) {
 }
 
 /**
+ * Build a stateful numbering prefix resolver from word/numbering.xml so
+ * decimal/letter/roman Word lists render as "1. ", "2. ", ... instead of "● ".
+ */
+function buildDocxNumberingResolver(zip) {
+  const numXml = zip.readAsText('word/numbering.xml');
+  const absMap = {};
+  const numMap = {};
+  if (numXml) {
+    try {
+      const xp = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+      const root = xp.parse(numXml)['w:numbering'] || {};
+      for (const a of [].concat(root['w:abstractNum'] || [])) {
+        const lvls = {};
+        for (const l of [].concat(a['w:lvl'] || [])) {
+          lvls[String(l['@_w:ilvl'] ?? '0')] = {
+            fmt: l['w:numFmt']?.['@_w:val'] || 'bullet',
+            start: parseInt(l['w:start']?.['@_w:val'] || '1', 10) || 1,
+            txt: l['w:lvlText']?.['@_w:val'] || '',
+          };
+        }
+        absMap[String(a['@_w:abstractNumId'])] = lvls;
+      }
+      for (const nm of [].concat(root['w:num'] || [])) {
+        const overrides = {};
+        for (const ov of [].concat(nm['w:lvlOverride'] || [])) {
+          const sv = ov['w:startOverride']?.['@_w:val'];
+          if (sv !== undefined) overrides[String(ov['@_w:ilvl'] ?? '0')] = parseInt(sv, 10);
+        }
+        numMap[String(nm['@_w:numId'])] = {
+          absId: String(nm['w:abstractNumId']?.['@_w:val'] ?? ''),
+          overrides,
+        };
+      }
+    } catch { /* fall back to bullet on malformed numbering.xml */ }
+  }
+
+  const toRoman = (n) => {
+    const map = [[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];
+    let out = '', rem = n;
+    for (const [v, s] of map) { while (rem >= v) { out += s; rem -= v; } }
+    return out || String(n);
+  };
+
+  const counters = {};
+  return function nextPrefix(numId, ilvl = '0') {
+    if (!numId || numId === '0') return '';
+    const entry = numMap[String(numId)];
+    const lvlInfo = entry ? absMap[entry.absId]?.[String(ilvl)] : null;
+    const fmt = lvlInfo?.fmt || 'bullet';
+    if (fmt === 'bullet') return '● ';
+
+    const key = `${numId}:${ilvl}`;
+    const start = entry?.overrides?.[String(ilvl)] ?? lvlInfo?.start ?? 1;
+    const val = counters[key] === undefined ? start : counters[key] + 1;
+    counters[key] = val;
+
+    let label = String(val);
+    if (fmt === 'lowerLetter') label = String.fromCharCode(97 + ((val - 1) % 26));
+    else if (fmt === 'upperLetter') label = String.fromCharCode(65 + ((val - 1) % 26));
+    else if (fmt === 'lowerRoman') label = toRoman(val).toLowerCase();
+    else if (fmt === 'upperRoman') label = toRoman(val);
+
+    const sep = (lvlInfo?.txt || '').trim().endsWith(')') ? ')' : '.';
+    return `${label}${sep} `;
+  };
+}
+
+/**
  * Extract body items (paragraphs and tables) from DOCX in document order.
  * - Preserves native Word tables as styled OpenXML <w:tbl> blocks with placeholder markers
- * - Preserves native Word bullets (<w:numPr>) as "● "
+ * - Preserves native Word numbered lists (<w:numPr>) as "1. ", "2. ", ... and bullets as "● "
  */
 function extractElementsFromDocx(filePath) {
   try {
     const zip = new AdmZip(filePath);
     const xml = zip.readAsText('word/document.xml');
     if (!xml) return null;
+    const nextNumPrefix = buildDocxNumberingResolver(zip);
 
     // Build hyperlink map from relationships
     const relsXml = zip.readAsText('word/_rels/document.xml.rels') || '';
@@ -456,15 +526,18 @@ function extractElementsFromDocx(filePath) {
 
       if (!text) continue;
 
-      const hasNumPr = rawXml.includes('<w:numPr') || rawXml.includes('w:numId');
+      const numIdMatch = rawXml.match(/<w:numId\s+w:val="(\d+)"/);
+      const ilvlMatch = rawXml.match(/<w:ilvl\s+w:val="(\d+)"/);
+      const hasNumPr = Boolean(numIdMatch && numIdMatch[1] !== '0') || rawXml.includes('<w:numPr');
+      const numPrefix = hasNumPr ? nextNumPrefix(numIdMatch?.[1], ilvlMatch?.[1] || '0') : '';
       const subLines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
       for (let sIdx = 0; sIdx < subLines.length; sIdx++) {
         let lText = subLines[sIdx];
-        if (hasNumPr && sIdx === 0) {
+        if (hasNumPr && numPrefix && sIdx === 0) {
           const textWithoutBold = lText.replace(/^\*{1,2}/, '').trim();
           if (!/^[\u25CF\u2022\u25AA\u25B6\u2219\-]/.test(textWithoutBold)) {
             if (!/^\d{1,3}[.)]/.test(textWithoutBold) && !/^[A-E][.)]/.test(textWithoutBold)) {
-              lText = '● ' + lText;
+              lText = numPrefix + lText;
             }
           }
         }
@@ -480,6 +553,22 @@ function extractElementsFromDocx(filePath) {
 
 const ANSWER_LABEL_RE = /^(?:\*\*)?(?:Answer|उत्तर|आंसर|अंसार|Ans)(?:\*\*)?\s*[\u2010-\u2015\u2212\-\:–—]/i;
 const ANSWER_STRIP_RE = /^(?:\*\*)?(?:Answer|उत्तर|आंसर|अंसार|Ans)(?:\*\*)?\s*[\u2010-\u2015\u2212\-\:–—]\s*/i;
+
+function isDotOptionsAhead(lines, idx) {
+  const cur = (lines[idx] || '').replace(/\*\*/g, '').trim();
+  const nxt = (idx + 1 < lines.length ? lines[idx + 1] : '').replace(/\*\*/g, '').trim();
+  if (!/^1\s*\.\s+/.test(cur)) return false;
+  if (/^2\s*[\)\]]\s*/.test(nxt)) return true;
+  if (!/^2\s*\.\s*/.test(nxt)) return false;
+  // If paren-numbered options (1), 2)...) appear ahead before the Answer line,
+  // then 1., 2., ... are numbered statements, NOT options.
+  for (let look = idx + 2; look < Math.min(idx + 15, lines.length); look++) {
+    const lc = lines[look].replace(/\*\*/g, '').trim();
+    if (ANSWER_LABEL_RE.test(lc) || isSectionHeader(lc)) break;
+    if (/^[1-5]\s*[\)\]]\s*/.test(lc)) return false;
+  }
+  return true;
+}
 
 function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
   if (startIdx >= lines.length) return false;
@@ -501,6 +590,7 @@ function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
   let optionsCount = 0;
   let lastOptNum = 0;
   let hasAnswer = false;
+  let expectedStmtNum = 1;
   const maxLook = Math.min(startIdx + 30, lines.length);
 
   for (let k = startIdx + 1; k < maxLook; k++) {
@@ -508,15 +598,19 @@ function isRealQuestionAhead(lines, startIdx, lastQNum = 0) {
     if (isSectionHeader(kClean)) break;
     if (/^(Aspirant|Affairscloud:|GA Questions|Most Trusted)/i.test(kClean)) break;
 
-    const isDotOpt1 = /^1\s*\.\s+/.test(kClean) && k + 1 < Math.min(startIdx + 40, lines.length) && /^2\s*[\)\]\.]\s*/.test(lines[k + 1].replace(/\*\*/g, '').trim());
+    const isDotOpt1 = isDotOptionsAhead(lines, k);
 
     // If another question start is encountered BEFORE finding options/answer, break out.
-    // However, if we are already inside the options block (hasOption1 is true), options 2-5
-    // might be formatted with dots (e.g. "2. Option"), so only break if number > 5.
+    // However:
+    // - If we are inside a numbered statements block (1., 2., 3., ... before options), do not break.
+    // - If we are already inside the options block (hasOption1 is true), options 2-5
+    //   might be formatted with dots (e.g. "2. Option"), so only break if number > 5.
     const qMatchAhead = kClean.match(/^(\d{1,3})\.\s*([A-Za-z\u0900-\u097F\d]|[\u201C\u201D"'])/);
     if (qMatchAhead && !isDotOpt1) {
       const numAhead = parseInt(qMatchAhead[1], 10);
-      if (!hasOption1 || numAhead > 5) {
+      if (!hasOption1 && numAhead === expectedStmtNum) {
+        expectedStmtNum++;
+      } else if (!hasOption1 || numAhead > 5) {
         break;
       }
     }
@@ -606,15 +700,16 @@ async function parseDailySource(filePath) {
         const sLine = lines[i];
         const cleanSLine = sLine.replace(/\*\*/g, '').replace(/[\u2018\u2019\u201A\u201B\u2032\u2035`]/g, "'").trim();
         if (/^[1-5]\s*[\)\]]\s*/i.test(cleanSLine)) break; // Reached options
-        if (/^1\s*\.\s+/.test(cleanSLine) && i + 1 < lines.length && /^2\s*[\)\]\.]\s*/.test(lines[i + 1].replace(/\*\*/g, '').trim())) break;
+        if (isDotOptionsAhead(lines, i)) break;
         if (ANSWER_LABEL_RE.test(cleanSLine)) break;
         if (isSectionHeader(cleanSLine)) break;
         if (statements.length === 0 && isRealQuestionAhead(lines, i, lastQNum)) break;
 
-        // If it's a table placeholder or statement A), B)...
+        // If it's a table placeholder or statement A), B) or numbered statement 1., 2....
         const isStatementItem = sLine.startsWith('__TABLE_PLACEHOLDER_') ||
           /^[A-E][).]/i.test(cleanSLine) ||
           /^[ivxldcm]+[).]/i.test(cleanSLine) ||
+          /^\d+\.\s+/.test(cleanSLine) ||
           /^[●•\-]\s*/.test(cleanSLine);
 
         if (isStatementItem) {
@@ -658,7 +753,7 @@ async function parseDailySource(filePath) {
         if (options.length >= 4 && isRealQuestionAhead(lines, i, lastQNum)) break;
 
         const optMatch = options.length === 0
-          ? (cleanOptLine.match(/^1\s*[\)\]]\s*(.*)/) || (i + 1 < lines.length && /^2\s*[\)\]\.]\s*/.test(lines[i + 1].replace(/\*\*/g, '').trim()) ? cleanOptLine.match(/^1\s*\.\s*(.*)/) : null))
+          ? (cleanOptLine.match(/^1\s*[\)\]]\s*(.*)/) || (isDotOptionsAhead(lines, i) ? cleanOptLine.match(/^1\s*\.\s*(.*)/) : null))
           : cleanOptLine.match(/^([1-5])\s*[\)\]\.]\s*(.*)/);
         if (optMatch) {
           const num = parseInt(optMatch[1] || '1', 10);
