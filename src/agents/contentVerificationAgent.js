@@ -70,30 +70,43 @@ function extractSourceGroundTruth(filePath) {
     const expectedNextQNum = a + 2;
 
     let qStartIdx = -1;
+    let exactQStartIdx = -1;
+    let fallbackQStartIdx = -1;
     let firstOptIdx = -1;
     let tablesInQ = [];
 
     // Scan backwards from Answer line
     for (let k = ansIdx - 1; k >= prevBoundary; k--) {
       const kClean = lines[k].replace(/\*\*/g, '').trim();
+      // Stop at previous question's metadata or section header boundary
+      if (isSectionHeader(kClean) || /(?:Topic(?:\s*Name)?|Difficulty(?:\s*level)?|विषय|कठिनाई)\s*[-–:]/i.test(kClean)) {
+        break;
+      }
       if (lines[k].startsWith('__TABLE_PLACEHOLDER_')) {
         tablesInQ.push(lines[k]);
       }
-      if (/^1\s*[\)\]\.]/.test(kClean)) {
+      // Keep the option "1)" / "1." closest to the Answer line so numbered prompt statements
+      // (1. ... 5.) above real paren options (1) ... 5)) never overwrite firstOptIdx
+      if (firstOptIdx === -1 && /^1\s*[\)\]\.]/.test(kClean)) {
         // Accept "1." as first option if "2)" / "2]" / "2." follows soon after
         if (/^1\s*[\)\]]/.test(kClean) || (k + 1 < ansIdx && /^2\s*[\)\]\.]/.test(lines[k + 1].replace(/\*\*/g, '').trim()))) {
           firstOptIdx = k;
         }
       }
       const qm = kClean.match(/^(\d{1,4})\.\s*(.+)/);
-      if (qm) {
-        // Match if continuous numbering matches currentQNum OR if we reached before firstOptIdx
-        if (parseInt(qm[1], 10) === currentQNum || (firstOptIdx !== -1 && k < firstOptIdx)) {
-          qStartIdx = k;
-          break;
+      if (qm && firstOptIdx !== -1 && k < firstOptIdx) {
+        const qmNum = parseInt(qm[1], 10);
+        // Track the topmost exact match (in case a numbered statement inside the prompt shares currentQNum)
+        if (qmNum === currentQNum) {
+          exactQStartIdx = k;
+        }
+        if (fallbackQStartIdx === -1) {
+          fallbackQStartIdx = k;
         }
       }
     }
+
+    qStartIdx = exactQStartIdx !== -1 ? exactQStartIdx : fallbackQStartIdx;
 
     if (qStartIdx === -1) qStartIdx = prevBoundary;
     if (firstOptIdx === -1) firstOptIdx = ansIdx;

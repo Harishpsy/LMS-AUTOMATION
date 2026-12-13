@@ -180,6 +180,11 @@ async function parseQuizDocx(filePath, options = {}) {
     return matches.length;
   }
 
+  function blockParenOptionsCount(html) {
+    const matches = html.match(/<p>(?:\s*<[^>]+>\s*)*\s*[1-5A-E]\)/gi) || [];
+    return matches.length;
+  }
+
   // Merge any rogue blocks (e.g. an option accidentally formatted as "3. Name" inside question 22,
   // or decimal/percentage text inside an explanation like "42.7% ho gaya")
   const blocks = [];
@@ -210,9 +215,12 @@ async function parseQuizDocx(filePath, options = {}) {
       if (!nextMatch) break;
       const nextQNum = parseInt(nextMatch[1], 10);
       const currOpts = blockOptionsCount(rawBlock);
-      const nextOpts = blockOptionsCount(nextBlock);
+      const currParenOpts = blockParenOptionsCount(rawBlock);
+      const nextParenOpts = blockParenOptionsCount(nextBlock);
       const isOptionNumber = nextQNum >= 1 && nextQNum <= 5;
-      const isSeparateFullQuestions = currOpts >= 3 && nextOpts >= 3;
+      // Only treat as separate full questions if BOTH blocks have real paren-style options (1)..5))
+      // so dot-numbered prompt statements (1. ... 5.) followed by real 1)..5) options stay attached.
+      const isSeparateFullQuestions = currParenOpts >= 3 && nextParenOpts >= 3;
       if (isOptionNumber && !isSeparateFullQuestions && (nextQNum !== qNum + 1 || currOpts >= 1)) {
         rawBlock += nextBlock;
         b++;
@@ -296,8 +304,14 @@ async function parseQuizDocx(filePath, options = {}) {
     const headerOffset = headerLineMatch ? headerLineMatch[0].length : 0;
     const optionsSearchArea = searchAreaNoTables.substring(headerOffset);
 
-    const numberedOptMatches = [...optionsSearchArea.matchAll(/<p>(?:\s*<[^>]+>\s*)*\s*([1-5])[).]\s*([\s\S]*?)(?:<\/[^>]+>\s*)*<\/p>/gi)];
-    const letterOptMatches = [...optionsSearchArea.matchAll(/<p>(?:\s*<[^>]+>\s*)*\s*([A-E])[).]\s*([\s\S]*?)(?:<\/[^>]+>\s*)*<\/p>/gi)];
+    const numberedParenOptMatches = [...optionsSearchArea.matchAll(/<p>(?:\s*<[^>]+>\s*)*\s*([1-5])\)\s*([\s\S]*?)(?:<\/[^>]+>\s*)*<\/p>/gi)];
+    const numberedOptMatches = numberedParenOptMatches.length >= 3
+      ? numberedParenOptMatches
+      : [...optionsSearchArea.matchAll(/<p>(?:\s*<[^>]+>\s*)*\s*([1-5])[).]\s*([\s\S]*?)(?:<\/[^>]+>\s*)*<\/p>/gi)];
+    const letterParenOptMatches = [...optionsSearchArea.matchAll(/<p>(?:\s*<[^>]+>\s*)*\s*([A-E])\)\s*([\s\S]*?)(?:<\/[^>]+>\s*)*<\/p>/gi)];
+    const letterOptMatches = letterParenOptMatches.length >= 3
+      ? letterParenOptMatches
+      : [...optionsSearchArea.matchAll(/<p>(?:\s*<[^>]+>\s*)*\s*([A-E])[).]\s*([\s\S]*?)(?:<\/[^>]+>\s*)*<\/p>/gi)];
     let optionsList = [];
     let questionHtml = '';
 
