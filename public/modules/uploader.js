@@ -235,7 +235,10 @@ export function initUploader({ getParsedData } = {}) {
         } else if (data.type === 'pdf-gen-log' || data.type === 'info' || data.type === 'success' || data.type === 'warn') {
           appendLog(data.message, data.type === 'pdf-gen-error' ? 'error' : (data.level || (data.type !== 'pdf-gen-log' ? data.type : 'info')));
         } else if (data.type === 'pdf-gen-complete') {
-          appendLog(`🎉 ${data.mode === 'monthly' ? 'Monthly Compilation' : 'Daily Quiz'} generation complete!`, 'success');
+          const completionLabel = data.mode === 'monthly'
+            ? 'Monthly Compilation'
+            : (data.mode === 'monthly-study' ? 'Monthly Study' : (data.mode === 'weekly' ? 'Weekly Compilation' : 'Daily Quiz'));
+          appendLog(`🎉 ${completionLabel} generation complete!`, 'success');
           data.files?.forEach(f => appendLog(`  📄 Created: ${f.name}`, 'success'));
           // Notify PDF Gen UI to refresh file list
           import('./pdfGenUI.js').then(m => m.loadPdfGenFiles()).catch(() => {});

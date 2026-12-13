@@ -41,7 +41,7 @@ async function convertDocxToPdf(docxPath, customPdfPath = null, optimizeFor = 0)
   ];
 
   return new Promise((resolve, reject) => {
-    execFile('powershell.exe', args, { windowsHide: true, timeout: 60000 }, (error, stdout, stderr) => {
+    execFile('powershell.exe', args, { windowsHide: true, timeout: 180000 }, (error, stdout, stderr) => {
       if (error) {
         return reject(new Error(`PDF Conversion Error: ${stderr || error.message || stdout}`));
       }

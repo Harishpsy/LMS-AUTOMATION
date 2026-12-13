@@ -1045,6 +1045,147 @@ app.post('/api/pdf-gen/generate-monthly', async (req, res) => {
   }
 });
 
+function resolveMonthlyStudyTarget(body) {
+  const { folderPath, monthLabel, filePath } = body || {};
+  const label = monthLabel || 'November 2026';
+  let target = null;
+  if (filePath) {
+    target = path.isAbsolute(filePath) ? filePath : path.join(ROOT_DIR, filePath);
+  } else if (folderPath && folderPath !== 'monthly-all' && folderPath !== 'daily-all') {
+    target = path.isAbsolute(folderPath) ? folderPath : path.join(ROOT_DIR, folderPath);
+  } else if (folderPath === 'daily-all') {
+    const upDaily = path.join(ROOT_DIR, 'Uploaded Documents', 'Daily');
+    const hasUpDaily = fs.existsSync(upDaily) && fs.readdirSync(upDaily).some(f => f.endsWith('.docx') && !f.startsWith('~$'));
+    target = hasUpDaily ? upDaily : path.join(ROOT_DIR, 'Daily PDF');
+  } else {
+    const monthSub = getMonthFolder(label);
+    const monthSubDir = path.join(ROOT_DIR, 'Uploaded Documents', 'Monthly', monthSub);
+    if (fs.existsSync(monthSubDir) && fs.readdirSync(monthSubDir).some(f => f.endsWith('.docx') && !f.startsWith('~$'))) {
+      target = monthSubDir;
+    } else {
+      const upMonthly = path.join(ROOT_DIR, 'Uploaded Documents', 'Monthly');
+      const hasUpMonthly = fs.existsSync(upMonthly) && fs.readdirSync(upMonthly).some(f => f.endsWith('.docx') && !f.startsWith('~$'));
+      if (hasUpMonthly) {
+        target = upMonthly;
+      } else {
+        const monthlyDir = path.join(ROOT_DIR, 'Monthly PDF');
+        const hasMonthly = fs.existsSync(monthlyDir) && fs.readdirSync(monthlyDir).some(f => f.endsWith('.docx') && !f.startsWith('~$'));
+        target = hasMonthly ? monthlyDir : path.join(ROOT_DIR, 'Daily PDF');
+      }
+    }
+  }
+  return { target, label };
+}
+
+function clearMonthlyStudyCache() {
+  try {
+    delete require.cache[require.resolve('./monthlyStudyPdfGenerator')];
+    delete require.cache[require.resolve('./monthlyStudyTemplateInjector')];
+    delete require.cache[require.resolve('./monthlyTemplateInjector')];
+    delete require.cache[require.resolve('./studyTopicClassifier')];
+    delete require.cache[require.resolve('./studyDocParser')];
+    delete require.cache[require.resolve('./quizParser')];
+    delete require.cache[require.resolve('./docxXmlHelpers')];
+  } catch {}
+}
+
+/**
+ * POST /api/pdf-gen/preview-monthly-study
+ * Parses and auto-classifies all Monthly Study items into the official
+ * 22-topic / 19-subtopic hierarchy for employee review & confirmation.
+ */
+app.post('/api/pdf-gen/preview-monthly-study', async (req, res) => {
+  try {
+    const { target, label } = resolveMonthlyStudyTarget(req.body);
+    if (!fs.existsSync(target)) {
+      return res.status(404).json({ error: 'Target path not found: ' + target });
+    }
+
+    clearMonthlyStudyCache();
+    const { parseAndClassifyMonthlyStudyItems } = require('./monthlyStudyPdfGenerator');
+    const { STUDY_TAXONOMY } = require('./studyTopicClassifier');
+
+    const { files, englishQuestions, hindiQuestions } = await parseAndClassifyMonthlyStudyItems(target, label);
+    const all = [...englishQuestions, ...hindiQuestions];
+
+    const summary = { high: 0, medium: 0, review: 0 };
+    const items = all.map((it, idx) => {
+      if (summary[it._confidence] !== undefined) summary[it._confidence]++;
+      return {
+        id: it._id,
+        index: idx + 1,
+        lang: it._lang || 'en',
+        sourceFile: it._sourceFile,
+        sourceDay: it._sourceDay || 0,
+        originalSection: it._originalSection,
+        headline: it._headline,
+        topic: it.section,
+        subtopic: it.subtopic || '',
+        confidence: it._confidence || 'review',
+        reason: it._reason || ''
+      };
+    });
+
+    res.json({
+      label,
+      fileCount: files.length,
+      total: items.length,
+      summary,
+      taxonomy: STUDY_TAXONOMY,
+      items
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/pdf-gen/generate-monthly-study
+ * Generates Monthly Study PDF + DOCX (English and Hindi) from the same monthly sources.
+ * Accepts optional `overrides` map { [id]: { topic, subtopic } } from the Review & Confirm UI.
+ */
+app.post('/api/pdf-gen/generate-monthly-study', async (req, res) => {
+  try {
+    const { target, label } = resolveMonthlyStudyTarget(req.body);
+    const overrides = (req.body && typeof req.body.overrides === 'object') ? req.body.overrides : null;
+
+    if (!fs.existsSync(target)) {
+      return res.status(404).json({ error: 'Target path not found: ' + target });
+    }
+
+    res.json({ started: true });
+
+    broadcastEvent({ type: 'pdf-gen-log', message: `🚀 Starting Monthly Study PDF Generation for: ${label}` });
+
+    clearMonthlyStudyCache();
+    const { generateMonthlyStudyPdf } = require('./monthlyStudyPdfGenerator');
+
+    generateMonthlyStudyPdf(target, label, (event) => {
+      const message = typeof event === 'string' ? event : (event.message || JSON.stringify(event));
+      const level = (typeof event === 'object' && event.type && event.type !== 'pdf-gen-log') ? event.type : (event.level || 'info');
+      broadcastEvent({ type: 'pdf-gen-log', message, level });
+    }, overrides).then((generatedFiles) => {
+      const docxFiles = generatedFiles.filter(f => typeof f === 'string' && f.endsWith('.docx'));
+      const filesMeta = docxFiles.map(f => getGeneratedFileMeta(f));
+      latestGeneratedRun = {
+        mode: 'monthly-study',
+        timestamp: Date.now(),
+        files: filesMeta
+      };
+      broadcastEvent({
+        type: 'pdf-gen-complete',
+        mode: 'monthly-study',
+        files: filesMeta
+      });
+    }).catch(err => {
+      broadcastEvent({ type: 'pdf-gen-error', message: err.message });
+    });
+
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /**
  * POST /api/pdf-gen/weekly-preview
  * Returns per-topic item counts for selected HandWritten Notes & Topic Content sources before generation.

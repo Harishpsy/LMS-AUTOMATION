@@ -395,6 +395,11 @@
                       </button>
                     </div>
                     <div>
+                      <button id="btnGenerateMonthlyStudyDoc" class="btn btn-primary" style="height: 42px; font-weight: 600; background: linear-gradient(135deg, #0284c7, #10b981);" title="Build topic-wise study notes from question explanations and export Monthly Study DOCX + PDF">
+                        📖 Monthly Study PDF
+                      </button>
+                    </div>
+                    <div>
                       <button id="btnQuickMonthlyUpload" type="button" class="btn btn-secondary" style="height: 42px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;" title="Upload new .docx file(s) to Uploaded Documents/Monthly folder">
                         📤 Upload Monthly .docx
                       </button>
@@ -869,7 +874,7 @@
 
   <script type="module">
     import { initTheme } from './modules/theme.js';
-    import { initPdfGenerator } from './modules/pdfGenUI.js?v=15';
+    import { initPdfGenerator } from './modules/pdfGenUI.js?v=16';
     import { appendLog, clearLog } from './modules/logger.js';
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -1065,7 +1070,10 @@
               }
             }
           } else if (data.type === 'pdf-gen-complete') {
-            appendLog(`🎉 ${data.mode === 'monthly' ? 'Monthly Compilation' : 'Daily Quiz'} generation complete!`, 'success');
+            const completionLabel = data.mode === 'monthly'
+              ? 'Monthly Compilation'
+              : (data.mode === 'monthly-study' ? 'Monthly Study' : (data.mode === 'weekly' ? 'Weekly Compilation' : 'Daily Quiz'));
+            appendLog(`🎉 ${completionLabel} generation complete!`, 'success');
             data.files?.forEach(f => appendLog(`  📄 Created: ${f.name}`, 'success'));
             setAgentStandupStage('complete', {
               speaker: 'Agent Standup Team',
@@ -1073,7 +1081,7 @@
               text: 'All 4 agents finished! Formatted Word (.docx) & native PDF are ready for download.',
               metric: '100% Completed'
             });
-            import('./modules/pdfGenUI.js?v=15').then(m => {
+            import('./modules/pdfGenUI.js?v=16').then(m => {
               if (m.setCurrentGenerated && data.files) {
                 m.setCurrentGenerated(data.files);
               }
@@ -1097,5 +1105,38 @@
       }
     });
   </script>
+  <!-- Monthly Study Topic & Sub-Topic Review & Confirm Modal -->
+  <div id="studyReviewModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,0.68); backdrop-filter:blur(4px); align-items:center; justify-content:center; padding:20px;">
+    <div style="width:min(1200px, 96vw); max-height:90vh; display:flex; flex-direction:column; background:var(--card-bg, #111827); border:1px solid rgba(148,163,184,0.28); border-radius:14px; box-shadow:0 24px 60px rgba(0,0,0,0.55); overflow:hidden;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; border-bottom:1px solid rgba(148,163,184,0.2);">
+        <div>
+          <h3 style="margin:0; font-size:17px; color:var(--text-primary, #f8fafc);">📖 Review &amp; Confirm Study PDF Topics &amp; Sub-Topics</h3>
+          <div id="studyReviewSubtitle" style="font-size:12px; color:var(--text-muted, #94a3b8); margin-top:3px;">Auto-classified by Rule Engine — verify and adjust any row before generating.</div>
+        </div>
+        <button id="btnCloseStudyReview" type="button" style="background:transparent; border:1px solid rgba(148,163,184,0.3); color:var(--text-primary, #f8fafc); border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px;">✕ Close</button>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 20px; border-bottom:1px solid rgba(148,163,184,0.16); background:rgba(15,23,42,0.35);">
+        <div id="studyReviewStats" style="display:flex; flex-wrap:wrap; gap:8px; font-size:12px;"></div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button id="btnFilterStudyAll" type="button" class="btn btn-sm" style="padding:5px 10px; font-size:12px; border-radius:6px; border:1px solid rgba(59,130,246,0.5); background:rgba(59,130,246,0.18); color:#93c5fd; cursor:pointer;">All</button>
+          <button id="btnFilterStudyReview" type="button" class="btn btn-sm" style="padding:5px 10px; font-size:12px; border-radius:6px; border:1px solid rgba(245,158,11,0.45); background:transparent; color:#fcd34d; cursor:pointer;">Needs Review Only</button>
+          <input id="studyReviewSearch" type="text" placeholder="Search headline or topic..." style="padding:6px 10px; font-size:12px; border-radius:6px; border:1px solid rgba(148,163,184,0.3); background:rgba(15,23,42,0.65); color:var(--text-primary, #f8fafc); min-width:210px;" />
+        </div>
+      </div>
+
+      <div id="studyReviewBody" style="flex:1; overflow:auto; padding:0 20px 12px 20px;">
+        <div style="padding:36px; text-align:center; color:var(--text-muted, #94a3b8);">⏳ Classifying articles...</div>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 20px; border-top:1px solid rgba(148,163,184,0.2); background:rgba(15,23,42,0.45);">
+        <div id="studyReviewFooterNote" style="font-size:12px; color:var(--text-muted, #94a3b8);">Changes are applied directly to the generated Study PDF &amp; Table of Contents.</div>
+        <div style="display:flex; gap:10px;">
+          <button id="btnCancelStudyReview" type="button" style="padding:8px 16px; border-radius:8px; border:1px solid rgba(148,163,184,0.35); background:transparent; color:var(--text-primary, #f8fafc); cursor:pointer; font-size:13px;">Cancel</button>
+          <button id="btnConfirmStudyGenerate" type="button" class="btn btn-primary" style="padding:8px 18px; border-radius:8px; border:none; background:#10b981; color:#ffffff; font-weight:600; cursor:pointer; font-size:13px;">✅ Confirm &amp; Generate Study PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

@@ -31,6 +31,7 @@ export function initPdfGenerator(options = {}) {
 
   const btnGenerateDaily = document.getElementById('btnGenerateDailyDoc');
   const btnGenerateMonthly = document.getElementById('btnGenerateMonthlyDoc');
+  const btnGenerateMonthlyStudy = document.getElementById('btnGenerateMonthlyStudyDoc');
   const btnRefreshPdfList = document.getElementById('btnRefreshPdfList');
   const btnExportParsedPdf = document.getElementById('btnExportParsedPdf');
 
@@ -45,6 +46,10 @@ export function initPdfGenerator(options = {}) {
 
   if (btnGenerateMonthly) {
     btnGenerateMonthly.addEventListener('click', () => onGenerateMonthly());
+  }
+
+  if (btnGenerateMonthlyStudy) {
+    btnGenerateMonthlyStudy.addEventListener('click', () => onGenerateMonthlyStudy());
   }
 
   if (btnRefreshPdfList) {
@@ -511,6 +516,14 @@ function renderPdfSources() {
             btnGen.innerHTML = `⚡ Generate Quiz for ${selectedOpt.dataset.displayDate || 'this Date'} (DOCX)`;
           } else {
             btnGen.innerHTML = '📚 Generate Monthly Topic-Wise (DOCX)';
+          }
+        }
+        const btnStudy = document.getElementById('btnGenerateMonthlyStudyDoc');
+        if (btnStudy) {
+          if (selectedOpt.dataset.type === 'single-file') {
+            btnStudy.innerHTML = `📖 Study PDF for ${selectedOpt.dataset.displayDate || 'this Date'}`;
+          } else {
+            btnStudy.innerHTML = '📖 Monthly Study PDF';
           }
         }
       });
@@ -1075,6 +1088,349 @@ async function onGenerateMonthly(customTarget = null, customLabel = null) {
       }
       loadPdfGenFiles();
     }, 3000);
+  }
+}
+
+let _studyReviewState = {
+  reqBody: null,
+  monthLabel: '',
+  targetVal: '',
+  selectedOpt: null,
+  taxonomy: [],
+  subtopicsByTopic: {},
+  items: [],
+  filter: 'all',
+  search: ''
+};
+
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function closeStudyReviewModal() {
+  const modal = document.getElementById('studyReviewModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function updateStudyReviewStats() {
+  const statsEl = document.getElementById('studyReviewStats');
+  if (!statsEl) return;
+  const counts = { high: 0, medium: 0, review: 0, edited: 0 };
+  for (const it of _studyReviewState.items) {
+    if (it._edited) counts.edited++;
+    else if (counts[it.confidence] !== undefined) counts[it.confidence]++;
+  }
+  const pill = (label, bg, border, color) =>
+    `<span style="padding:4px 10px; border-radius:999px; background:${bg}; border:1px solid ${border}; color:${color}; font-weight:600;">${label}</span>`;
+
+  statsEl.innerHTML = [
+    pill(`Total: ${_studyReviewState.items.length}`, 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.35)', '#e2e8f0'),
+    pill(`High: ${counts.high}`, 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.4)', '#6ee7b7'),
+    pill(`Medium: ${counts.medium}`, 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.4)', '#93c5fd'),
+    pill(`Needs Review: ${counts.review}`, 'rgba(245,158,11,0.18)', 'rgba(245,158,11,0.45)', '#fcd34d'),
+    counts.edited > 0 ? pill(`Edited: ${counts.edited}`, 'rgba(168,85,247,0.18)', 'rgba(168,85,247,0.45)', '#d8b4fe') : ''
+  ].join('');
+}
+
+function renderStudyReviewTable() {
+  const bodyEl = document.getElementById('studyReviewBody');
+  if (!bodyEl) return;
+
+  const q = (_studyReviewState.search || '').trim().toLowerCase();
+  const filtered = _studyReviewState.items.filter(it => {
+    if (_studyReviewState.filter === 'review' && it.confidence !== 'review' && !it._edited) return false;
+    if (q) {
+      const hay = `${it.headline} ${it.topic} ${it.subtopic} ${it.sourceFile}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    bodyEl.innerHTML = `<div style="padding:36px; text-align:center; color:var(--text-muted, #94a3b8);">No articles match the current filter.</div>`;
+    return;
+  }
+
+  const topicOptionsHtml = (selected) => _studyReviewState.taxonomy.map(t =>
+    `<option value="${escapeHtmlAttr(t.topic)}" ${t.topic === selected ? 'selected' : ''}>${escapeHtmlAttr(t.topic)}</option>`
+  ).join('');
+
+  const subtopicOptionsHtml = (topic, selected) => {
+    const subs = _studyReviewState.subtopicsByTopic[topic] || [];
+    if (subs.length === 0) return `<option value="">— (Flat topic)</option>`;
+    return subs.map(s =>
+      `<option value="${escapeHtmlAttr(s)}" ${s === selected ? 'selected' : ''}>${escapeHtmlAttr(s)}</option>`
+    ).join('');
+  };
+
+  const badgeHtml = (it) => {
+    if (it._edited) return `<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(168,85,247,0.2); color:#d8b4fe; white-space:nowrap;">Edited</span>`;
+    if (it.confidence === 'high') return `<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.2); color:#6ee7b7; white-space:nowrap;">High</span>`;
+    if (it.confidence === 'medium') return `<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(59,130,246,0.2); color:#93c5fd; white-space:nowrap;">Medium</span>`;
+    return `<span style="font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(245,158,11,0.24); color:#fcd34d; white-space:nowrap;">Review</span>`;
+  };
+
+  const rowsHtml = filtered.map(it => {
+    const rowBg = (!it._edited && it.confidence === 'review') ? 'background:rgba(245,158,11,0.06);' : '';
+    const dayTag = it.sourceDay ? `Day ${it.sourceDay}` : it.sourceFile.slice(0, 18);
+    const hasSubs = (_studyReviewState.subtopicsByTopic[it.topic] || []).length > 0;
+    return `
+      <tr data-item-id="${escapeHtmlAttr(it.id)}" style="border-bottom:1px solid rgba(148,163,184,0.14); ${rowBg}">
+        <td style="padding:8px 6px; font-size:12px; color:var(--text-muted, #94a3b8); vertical-align:top;">${it.index}</td>
+        <td style="padding:8px 6px; font-size:11px; color:var(--text-muted, #94a3b8); white-space:nowrap; vertical-align:top;" title="${escapeHtmlAttr(it.sourceFile)}">${escapeHtmlAttr(dayTag)}</td>
+        <td style="padding:8px 8px; font-size:12px; color:var(--text-primary, #f1f5f9); vertical-align:top; min-width:300px;">
+          <div style="font-weight:500; line-height:1.35;">${escapeHtmlAttr(it.headline)}</div>
+          <div style="font-size:11px; color:var(--text-muted, #94a3b8); margin-top:2px;">${escapeHtmlAttr(it.reason || '')}</div>
+        </td>
+        <td style="padding:8px 6px; vertical-align:top;">
+          <select class="study-topic-select" data-item-id="${escapeHtmlAttr(it.id)}" style="width:100%; min-width:190px; padding:5px 6px; font-size:12px; border-radius:6px; border:1px solid rgba(148,163,184,0.35); background:#0f172a; color:#f8fafc;">
+            ${topicOptionsHtml(it.topic)}
+          </select>
+        </td>
+        <td style="padding:8px 6px; vertical-align:top;">
+          <select class="study-subtopic-select" data-item-id="${escapeHtmlAttr(it.id)}" ${hasSubs ? '' : 'disabled'} style="width:100%; min-width:185px; padding:5px 6px; font-size:12px; border-radius:6px; border:1px solid rgba(148,163,184,0.35); background:#0f172a; color:${hasSubs ? '#f8fafc' : '#64748b'};">
+            ${subtopicOptionsHtml(it.topic, it.subtopic)}
+          </select>
+        </td>
+        <td style="padding:8px 6px; vertical-align:top; text-align:center;" class="study-badge-cell">${badgeHtml(it)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  bodyEl.innerHTML = `
+    <table style="width:100%; border-collapse:collapse; margin-top:6px;">
+      <thead style="position:sticky; top:0; z-index:2; background:#0f172a;">
+        <tr style="border-bottom:1px solid rgba(148,163,184,0.3); font-size:11px; text-transform:uppercase; color:var(--text-muted, #94a3b8); text-align:left;">
+          <th style="padding:8px 6px;">#</th>
+          <th style="padding:8px 6px;">Day</th>
+          <th style="padding:8px 8px;">Article Headline</th>
+          <th style="padding:8px 6px;">Main Topic</th>
+          <th style="padding:8px 6px;">Sub-Topic</th>
+          <th style="padding:8px 6px; text-align:center;">Status</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+
+  bodyEl.querySelectorAll('.study-topic-select').forEach(sel => {
+    sel.addEventListener('change', (e) => {
+      const id = e.target.dataset.itemId;
+      const item = _studyReviewState.items.find(x => x.id === id);
+      if (!item) return;
+      item.topic = e.target.value;
+      const subs = _studyReviewState.subtopicsByTopic[item.topic] || [];
+      item.subtopic = subs.length > 0 ? subs[0] : '';
+      item._edited = true;
+
+      const subSel = bodyEl.querySelector(`.study-subtopic-select[data-item-id="${id}"]`);
+      if (subSel) {
+        subSel.disabled = subs.length === 0;
+        subSel.style.color = subs.length > 0 ? '#f8fafc' : '#64748b';
+        subSel.innerHTML = subtopicOptionsHtml(item.topic, item.subtopic);
+      }
+      const tr = e.target.closest('tr');
+      if (tr) {
+        tr.style.background = '';
+        const bc = tr.querySelector('.study-badge-cell');
+        if (bc) bc.innerHTML = badgeHtml(item);
+      }
+      updateStudyReviewStats();
+    });
+  });
+
+  bodyEl.querySelectorAll('.study-subtopic-select').forEach(sel => {
+    sel.addEventListener('change', (e) => {
+      const id = e.target.dataset.itemId;
+      const item = _studyReviewState.items.find(x => x.id === id);
+      if (!item) return;
+      item.subtopic = e.target.value;
+      item._edited = true;
+      const tr = e.target.closest('tr');
+      if (tr) {
+        tr.style.background = '';
+        const bc = tr.querySelector('.study-badge-cell');
+        if (bc) bc.innerHTML = badgeHtml(item);
+      }
+      updateStudyReviewStats();
+    });
+  });
+}
+
+function wireStudyReviewModalControls() {
+  const closeBtn = document.getElementById('btnCloseStudyReview');
+  const cancelBtn = document.getElementById('btnCancelStudyReview');
+  const allBtn = document.getElementById('btnFilterStudyAll');
+  const revBtn = document.getElementById('btnFilterStudyReview');
+  const searchEl = document.getElementById('studyReviewSearch');
+  const confirmBtn = document.getElementById('btnConfirmStudyGenerate');
+
+  if (closeBtn && !closeBtn.dataset.wired) {
+    closeBtn.dataset.wired = '1';
+    closeBtn.addEventListener('click', closeStudyReviewModal);
+  }
+  if (cancelBtn && !cancelBtn.dataset.wired) {
+    cancelBtn.dataset.wired = '1';
+    cancelBtn.addEventListener('click', closeStudyReviewModal);
+  }
+  if (allBtn && !allBtn.dataset.wired) {
+    allBtn.dataset.wired = '1';
+    allBtn.addEventListener('click', () => {
+      _studyReviewState.filter = 'all';
+      allBtn.style.background = 'rgba(59,130,246,0.18)';
+      if (revBtn) revBtn.style.background = 'transparent';
+      renderStudyReviewTable();
+    });
+  }
+  if (revBtn && !revBtn.dataset.wired) {
+    revBtn.dataset.wired = '1';
+    revBtn.addEventListener('click', () => {
+      _studyReviewState.filter = 'review';
+      revBtn.style.background = 'rgba(245,158,11,0.22)';
+      if (allBtn) allBtn.style.background = 'transparent';
+      renderStudyReviewTable();
+    });
+  }
+  if (searchEl && !searchEl.dataset.wired) {
+    searchEl.dataset.wired = '1';
+    searchEl.addEventListener('input', (e) => {
+      _studyReviewState.search = e.target.value || '';
+      renderStudyReviewTable();
+    });
+  }
+  if (confirmBtn && !confirmBtn.dataset.wired) {
+    confirmBtn.dataset.wired = '1';
+    confirmBtn.addEventListener('click', async () => {
+      const overrides = {};
+      for (const it of _studyReviewState.items) {
+        overrides[it.id] = { topic: it.topic, subtopic: it.subtopic || '' };
+      }
+      closeStudyReviewModal();
+      await runMonthlyStudyGeneration(_studyReviewState.reqBody, _studyReviewState.targetVal, _studyReviewState.monthLabel, _studyReviewState.selectedOpt, overrides);
+    });
+  }
+}
+
+async function runMonthlyStudyGeneration(reqBody, targetVal, monthLabel, selectedOpt, overrides = null) {
+  const btn = document.getElementById('btnGenerateMonthlyStudyDoc');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = '⏳ Compiling Monthly Study PDF...';
+  }
+
+  const listEl = document.getElementById('generatedFilesList');
+  if (listEl) {
+    listEl.innerHTML = `
+      <div style="background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3); border-radius:8px; padding:16px; text-align:center;">
+        <span style="font-size:18px;">⏳</span>
+        <div style="font-size:14px; font-weight:600; margin-top:6px; color:#10b981;">Compiling Monthly Study PDF...</div>
+        <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Building 22-topic / sub-topic Study PDF with confirmed classifications.</div>
+      </div>
+    `;
+  }
+
+  appendLog(`🚀 Requesting Monthly Study PDF for target: ${targetVal} (${monthLabel})`, 'info');
+
+  try {
+    const payload = overrides ? { ...reqBody, overrides } : reqBody;
+    const res = await fetch('/api/pdf-gen/generate-monthly-study', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || 'Server error');
+    appendLog('⏳ Monthly Study compilation running with confirmed topics & sub-topics...', 'info');
+  } catch (err) {
+    showError('Monthly Study Generation Failed', err.message);
+    appendLog(`❌ Error: ${err.message}`, 'error');
+  } finally {
+    setTimeout(() => {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = (selectedOpt && selectedOpt.dataset.type === 'single-file')
+          ? `📖 Study PDF for ${selectedOpt.dataset.displayDate || 'this Date'}`
+          : '📖 Monthly Study PDF';
+      }
+      loadPdfGenFiles();
+    }, 3000);
+  }
+}
+
+async function onGenerateMonthlyStudy(customTarget = null, customLabel = null) {
+  const monthlySelect = document.getElementById('monthlySourceSelect');
+  const targetVal = customTarget || (monthlySelect ? monthlySelect.value : 'monthly-all');
+
+  const monthInput = document.getElementById('monthlyLabelInput');
+  const selectedOpt = monthlySelect ? monthlySelect.options[monthlySelect.selectedIndex] : null;
+  const inferredLabel = (selectedOpt && selectedOpt.dataset.monthLabel) || (monthInput && monthInput.value.trim()) || 'November 2026';
+  const monthLabel = customLabel || inferredLabel;
+
+  let reqBody = { monthLabel };
+  if (targetVal === 'monthly-all') {
+    reqBody.folderPath = 'monthly-all';
+  } else if (targetVal === 'daily-all') {
+    reqBody.folderPath = 'daily-all';
+  } else {
+    reqBody.filePath = targetVal;
+  }
+
+  const modal = document.getElementById('studyReviewModal');
+  if (!modal) {
+    // Fallback if modal markup is absent
+    await runMonthlyStudyGeneration(reqBody, targetVal, monthLabel, selectedOpt, null);
+    return;
+  }
+
+  wireStudyReviewModalControls();
+  _studyReviewState = {
+    reqBody,
+    monthLabel,
+    targetVal,
+    selectedOpt,
+    taxonomy: [],
+    subtopicsByTopic: {},
+    items: [],
+    filter: 'all',
+    search: ''
+  };
+
+  const subtitle = document.getElementById('studyReviewSubtitle');
+  const bodyEl = document.getElementById('studyReviewBody');
+  const statsEl = document.getElementById('studyReviewStats');
+  const searchEl = document.getElementById('studyReviewSearch');
+  if (subtitle) subtitle.textContent = `${monthLabel} — Auto-classified by Rule Engine. Confirm topics & sub-topics before generating.`;
+  if (statsEl) statsEl.innerHTML = '';
+  if (searchEl) searchEl.value = '';
+  if (bodyEl) bodyEl.innerHTML = `<div style="padding:36px; text-align:center; color:var(--text-muted, #94a3b8);">⏳ Parsing &amp; classifying articles for ${escapeHtmlAttr(monthLabel)}...</div>`;
+  modal.style.display = 'flex';
+
+  try {
+    const res = await fetch('/api/pdf-gen/preview-monthly-study', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reqBody)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Preview error');
+
+    _studyReviewState.taxonomy = data.taxonomy || [];
+    _studyReviewState.subtopicsByTopic = Object.fromEntries(
+      _studyReviewState.taxonomy.map(t => [t.topic, t.subtopics || []])
+    );
+    _studyReviewState.items = data.items || [];
+
+    updateStudyReviewStats();
+    renderStudyReviewTable();
+  } catch (err) {
+    if (bodyEl) {
+      bodyEl.innerHTML = `<div style="padding:36px; text-align:center; color:#f87171;">❌ Failed to preview Study PDF articles: ${escapeHtmlAttr(err.message)}</div>`;
+    }
+    appendLog(`❌ Study Preview Error: ${err.message}`, 'error');
   }
 }
 
