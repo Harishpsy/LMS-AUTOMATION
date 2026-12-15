@@ -16,6 +16,9 @@ const multer = require('multer');
 const { chromium } = require('playwright');
 const { launchChromium, newStealthContext } = require('./browserLauncher');
 const { parseQuizDocx } = require('./parser');
+const { parseArticleDocx, parseArticleText } = require('./articleParser');
+const { parseArticleFromUrl } = require('./articleUrlExtractor');
+const { uploadArticleToLms } = require('./articleUploader');
 const { verifyDocumentContent } = require('./agents/contentVerificationAgent');
 const { uploadQuizQuestions } = require('./uploader');
 const { ensureAuthenticatedSession, ensureValidSession, getSessionInfo, loginWithCredentials, clearSavedSession } = require('./auth');
@@ -1242,6 +1245,143 @@ app.post('/api/server/restart', (req, res) => {
       startReplacement();
     }
   }, 150);
+});
+
+// ─── ARTICLE AUTOMATION ENDPOINTS ──────────────────────────────────────────
+
+app.get('/api/article-files', (req, res) => {
+  try {
+    const articleDocDir = path.join(ROOT_DIR, 'Article document');
+    const files = [];
+    if (fs.existsSync(articleDocDir)) {
+      const docxList = fs.readdirSync(articleDocDir).filter(f => f.endsWith('.docx') && !f.startsWith('~'));
+      files.push(...docxList.map(f => ({
+        name: f,
+        path: path.join('Article document', f),
+        fullPath: path.join(articleDocDir, f),
+        folder: 'Article document'
+      })));
+    }
+    res.json(files);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/parse-article', async (req, res) => {
+  try {
+    const fileParam = req.query.file;
+    if (!fileParam) return res.status(400).json({ error: 'File path required' });
+    const fullPath = path.isAbsolute(fileParam) ? fileParam : path.join(ROOT_DIR, fileParam);
+    const parsed = await parseArticleDocx(fullPath);
+    res.json(parsed);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/parse-article-url', async (req, res) => {
+  try {
+    const { url, title } = req.body || {};
+    if (!url || typeof url !== 'string' || !url.trim()) {
+      return res.status(400).json({ error: 'Article URL is required' });
+    }
+    const parsed = await parseArticleFromUrl(url, { title });
+    res.json(parsed);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/parse-article-text', (req, res) => {
+  try {
+    const { text, title, dateText } = req.body || {};
+    if (!text || typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'Article text is required' });
+    }
+    const parsed = parseArticleText(text, { title, dateText });
+    res.json(parsed);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/upload-article', async (req, res) => {
+  try {
+    const { docxPath, htmlContent, title, totalArticles, headless } = req.body || {};
+    if (!docxPath && !(htmlContent && title)) {
+      return res.status(400).json({ error: 'Either docxPath or htmlContent + title is required' });
+    }
+    const resolvedPath = docxPath
+      ? (path.isAbsolute(docxPath) ? docxPath : path.join(ROOT_DIR, docxPath))
+      : undefined;
+
+    res.json({ started: true });
+
+    uploadArticleToLms({
+      docxPath: resolvedPath,
+      htmlContent,
+      title,
+      totalArticles,
+      headless: headless !== undefined ? headless : false,
+      onProgress: (message, progress, type) => {
+        broadcastEvent({
+          type: type || 'info',
+          message,
+          progress,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }).then(result => {
+      broadcastEvent({
+        type: 'complete',
+        message: 'Article successfully published to LMS Course 104!',
+        progress: 100,
+        result
+      });
+    }).catch(err => {
+      broadcastEvent({
+        type: 'error',
+        message: 'Article upload failed: ' + err.message
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const articleStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = path.join(ROOT_DIR, 'Article document');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    cb(null, file.originalname);
+  }
+});
+const uploadArticleMulter = multer({
+  storage: articleStorage,
+  limits: { fileSize: 50 * 1024 * 1024 }
+});
+
+app.post('/api/upload-article-docx', (req, res) => {
+  uploadArticleMulter.single('docxFile')(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    if (!req.file) return res.status(400).json({ error: 'No file received' });
+
+    try {
+      const savedPath = req.file.path;
+      const parsedData = await parseArticleDocx(savedPath);
+      res.json({
+        ...parsedData,
+        uploadedFile: 'Article document/' + req.file.originalname,
+        fullPath: savedPath
+      });
+    } catch (parseErr) {
+      res.status(500).json({ error: parseErr.message });
+    }
+  });
 });
 
 // ─── START SERVER ────────────────────────────────────────────────────────────

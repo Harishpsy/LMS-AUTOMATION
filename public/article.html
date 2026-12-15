@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CareersCloud LMS — Article Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=12">
+  <style>
+    /* Centered stacked studio layout (matches index.html max-width from styles.css) */
+    body {
+      padding: 18px 16px 36px !important;
+      margin: 0 !important;
+      min-height: 100vh;
+    }
+
+    /* Compact Single-Row App Header */
+    .app-header {
+      margin-bottom: 12px !important;
+      flex-shrink: 0;
+    }
+    .header-content {
+      padding: 12px 18px !important;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .logo-badge {
+      width: 40px !important;
+      height: 40px !important;
+    }
+    .brand h1 {
+      font-size: 1.05rem !important;
+      line-height: 1.2 !important;
+    }
+    .brand .subtitle {
+      font-size: 12px !important;
+    }
+
+    .article-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Inline Mode Tabs inside Header */
+    .mode-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-color);
+    }
+    .mode-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      text-decoration: none;
+      color: var(--text-muted);
+      transition: all 0.18s ease;
+    }
+    .mode-tab:hover {
+      color: var(--text-main);
+    }
+    .mode-tab.active {
+      color: #fff;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.3);
+    }
+
+    /* Slim Single-Row Toolbar */
+    .studio-toolbar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+    }
+    .studio-metrics {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-color);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .metric-chip strong {
+      color: var(--text-main);
+      font-weight: 700;
+    }
+    .studio-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card-subtle);
+      color: var(--text-main);
+      white-space: nowrap;
+      transition: all 0.16s ease;
+    }
+    .action-btn:hover:not(:disabled) {
+      border-color: var(--accent-blue);
+      transform: translateY(-1px);
+    }
+    .action-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .action-btn.primary {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border-color: transparent;
+      color: #fff;
+    }
+    .action-btn.success {
+      background: linear-gradient(135deg, #10b981, #059669);
+      border-color: transparent;
+      color: #fff;
+    }
+    .headless-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 9px;
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-color);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-main);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    /* Full-Width Stacked Workspace (Input Top, Output Bottom) */
+    .studio-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    }
+    .pane-header {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-color);
+      background: var(--bg-card-subtle);
+    }
+    .pane-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .pane-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+    .pane-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 14px;
+      gap: 10px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Segmented Tabs */
+    .seg-tabs {
+      display: inline-flex;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+    }
+    .seg-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 11px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .seg-tab:hover {
+      color: var(--text-main);
+    }
+    .seg-tab.active {
+      background: var(--accent-blue);
+      color: #fff;
+    }
+
+    /* Input Controls */
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .studio-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card-subtle);
+      color: var(--text-main);
+      font-size: 13px;
+      font-family: inherit;
+      box-sizing: border-box;
+    }
+    .studio-textarea {
+      width: 100%;
+      min-height: 260px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card-subtle);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 13.5px;
+      line-height: 1.6;
+      resize: vertical;
+      box-sizing: border-box;
+    }
+    .studio-input:focus,
+    .studio-textarea:focus,
+    .styled-select:focus {
+      outline: none;
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+    }
+    .input-footer {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .helper-note {
+      flex-shrink: 0;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.4;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: var(--bg-card-subtle);
+      border: 1px dashed var(--border-color);
+    }
+
+    /* Dropzone */
+    .studio-dropzone {
+      flex: 1;
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 28px 20px;
+      border: 2px dashed var(--border-color);
+      border-radius: 12px;
+      background: var(--bg-card-subtle);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .studio-dropzone:hover,
+    .studio-dropzone.dragover {
+      border-color: var(--accent-blue);
+      background: rgba(59, 130, 246, 0.06);
+    }
+
+    /* Wide Full-Width Preview Paper */
+    .preview-paper {
+      min-height: 460px;
+      background: #ffffff;
+      color: #222222;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      padding: 28px 36px;
+      overflow-x: hidden;
+    }
+    .preview-paper figure.table {
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 16px auto !important;
+      overflow-x: auto;
+    }
+    .preview-paper figure.table table {
+      width: 100% !important;
+      max-width: 100% !important;
+      table-layout: auto !important;
+    }
+    .preview-paper img {
+      max-width: 100%;
+      height: auto;
+    }
+    .empty-state {
+      height: 100%;
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: #71717a;
+      gap: 10px;
+      padding: 32px;
+    }
+    .empty-state svg {
+      opacity: 0.45;
+    }
+    .html-editor {
+      width: 100%;
+      min-height: 520px;
+      padding: 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-terminal, #18181b);
+      color: #e4e4e7;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      line-height: 1.6;
+      resize: vertical;
+      box-sizing: border-box;
+    }
+
+    /* Dynamic Outline */
+    .outline-wrap {
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .outline-group {
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: var(--bg-card-subtle);
+      overflow: hidden;
+    }
+    .outline-group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 14px;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #e74c3c;
+      border-bottom: 1px solid var(--border-color);
+      background: var(--bg-card);
+    }
+    .outline-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      color: var(--text-main);
+      border-bottom: 1px solid var(--border-color);
+    }
+    .outline-item:last-child {
+      border-bottom: none;
+    }
+    .outline-idx {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: rgba(37, 99, 235, 0.14);
+      color: var(--accent-blue);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Terminal Log */
+    .progress-track {
+      flex-shrink: 0;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-card-subtle);
+      border: 1px solid var(--border-color);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #2563eb, #10b981);
+      transition: width 0.28s ease;
+    }
+    .terminal-box {
+      min-height: 300px;
+      max-height: 520px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-terminal, #18181b);
+      color: #d4d4d4;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      line-height: 1.65;
+      overflow-y: auto;
+    }
+
+    /* Toast */
+    .studio-toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      padding: 11px 16px;
+      border-radius: 10px;
+      background: #18181b;
+      color: #f4f4f5;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      z-index: 9999;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.22s ease;
+    }
+    .studio-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+    .flex-panel {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 10px;
+      min-height: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Global App Header -->
+    <header class="app-header">
+      <div class="header-content">
+        <div class="brand">
+          <div class="logo-badge" style="background: linear-gradient(135deg, #2563eb, #1e40af);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+            </svg>
+          </div>
+          <div>
+            <h1>CareersCloud LMS</h1>
+            <p class="subtitle">Article Template Studio &amp; Publisher</p>
+          </div>
+        </div>
+
+        <div class="mode-tabs">
+          <a href="index.html" class="mode-tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M9 11l3 3L22 4"></path>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+            </svg>
+            <span>Quiz Panel</span>
+          </a>
+          <a href="generator.html" class="mode-tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <circle cx="10" cy="13" r="2"></circle>
+              <path d="m20 17-1.09-1.09a2 2 0 0 0-2.82 0L10 22"></path>
+            </svg>
+            <span>PDF Generator</span>
+          </a>
+          <a href="article.html" class="mode-tab active">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+            </svg>
+            <span>Article Studio</span>
+          </a>
+        </div>
+
+        <div class="header-actions">
+          <button id="themeToggleBtn" class="theme-toggle-btn" title="Toggle Light / Dark Mode" aria-label="Toggle Theme">
+            <span id="themeIconSun" class="theme-icon hidden">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+              </svg>
+            </span>
+            <span id="themeIconMoon" class="theme-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+            </span>
+            <span id="themeToggleLabel">Light Mode</span>
+          </button>
+
+          <div class="system-status-badge">
+            <span class="status-dot"></span>
+            <span>Course 104</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content article-shell">
+      <!-- Slim Single-Row Metrics & Global Action Strip -->
+      <section class="studio-toolbar">
+        <div class="studio-metrics">
+          <span id="statusBanner" class="metric-chip">Status: <strong>Ready</strong></span>
+          <span class="metric-chip">Date: <strong id="pillArticleDate">—</strong></span>
+          <span class="metric-chip">Categories: <strong id="pillCategoriesCount">0</strong></span>
+          <span class="metric-chip">Articles: <strong id="pillCardsCount">0</strong></span>
+          <span class="metric-chip">HTML: <strong id="pillHtmlSize">0 KB</strong></span>
+        </div>
+
+        <div class="studio-actions">
+          <button id="btnCopyHtml" class="action-btn primary" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copy HTML</span>
+          </button>
+
+          <button id="btnCopyFormatted" class="action-btn" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+              <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+            </svg>
+            <span>Copy Formatted</span>
+          </button>
+
+          <button id="btnDownloadHtml" class="action-btn" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>.html</span>
+          </button>
+
+          <label class="headless-pill" title="Run Playwright browser silently in the background">
+            <input type="checkbox" id="chkHeadless" checked style="cursor: pointer;">
+            <span>Headless</span>
+          </label>
+
+          <button id="btnPublishArticle" class="action-btn success" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M22 2L11 13"></path>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+            <span>Publish to LMS</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Dual-Pane Studio Workspace -->
+      <section class="studio-grid">
+        <!-- LEFT PANE: Source Input -->
+        <div class="pane">
+          <div class="pane-header">
+            <div class="pane-title">
+              <span class="pane-dot" style="background: #2563eb;"></span>
+              <span>Source Input</span>
+            </div>
+            <div class="seg-tabs">
+              <button id="tabUrlImport" class="seg-tab active" type="button">From URL</button>
+              <button id="tabPasteContent" class="seg-tab" type="button">Paste Text</button>
+              <button id="tabManualUpload" class="seg-tab" type="button">Upload .docx</button>
+              <button id="tabWorkspace" class="seg-tab" type="button">Workspace</button>
+            </div>
+          </div>
+
+          <div class="pane-body">
+            <!-- URL Import Mode -->
+            <div id="panelUrlImport" class="flex-panel">
+              <div>
+                <label class="field-label" for="inputArticleUrl">Article URL</label>
+                <input id="inputArticleUrl" type="url" class="studio-input" placeholder="Paste article link (e.g. https://affairscloud.com/current-affairs-.../)">
+              </div>
+
+              <div>
+                <label class="field-label" for="inputUrlTitle">Override Title / Date (optional)</label>
+                <input id="inputUrlTitle" type="text" class="studio-input" placeholder="Leave blank to auto-detect from page title">
+              </div>
+
+              <div class="helper-note">
+                Extracts categories, headlines, bold terms, bullets, green subheadings, and links straight from the page's HTML into your exact LMS template — ready to copy or publish.
+              </div>
+
+              <div class="input-footer">
+                <button id="btnExtractUrl" class="action-btn primary" type="button" style="flex: 1; justify-content: center; padding: 11px 16px;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                  <span>Extract &amp; Format URL</span>
+                </button>
+                <button id="btnClearUrl" class="action-btn" type="button" style="padding: 11px 16px;">Clear</button>
+              </div>
+            </div>
+
+            <!-- Paste Text Mode -->
+            <div id="panelPasteContent" class="flex-panel hidden">
+              <div>
+                <label class="field-label" for="inputArticleTitle">
+                  <span>Article Title / Date (optional)</span>
+                </label>
+                <input id="inputArticleTitle" type="text" class="studio-input" placeholder="Auto-defaults to today's date (e.g. Current Affairs 14 December 2026)">
+              </div>
+
+              <div class="flex-panel" style="gap: 6px;">
+                <label class="field-label" for="textareaPasteContent" style="margin-bottom: 0;">
+                  <span>Raw Content</span>
+                  <span id="pasteStats" style="text-transform: none; font-weight: 600;">0 words · 0 lines</span>
+                </label>
+                <textarea id="textareaPasteContent" class="studio-textarea" placeholder="Paste any article content here...&#10;&#10;• ALL-CAPS lines automatically become category headers&#10;• Merged headlines &amp; paragraphs split automatically&#10;• Label: lines are highlighted and formatted&#10;• Markdown [text](url) links become clickable anchors"></textarea>
+              </div>
+
+              <div class="helper-note">
+                Dynamic structural parser — no fixed topics required. Paste straight from docs, PDFs, or web pages and click <strong>Format Article</strong>.
+              </div>
+
+              <div class="input-footer">
+                <button id="btnFormatPasted" class="action-btn primary" type="button" style="flex: 1; justify-content: center; padding: 11px 16px;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+                    <polyline points="16 18 22 12 16 6"></polyline>
+                    <polyline points="8 6 2 12 8 18"></polyline>
+                  </svg>
+                  <span>Format Article</span>
+                </button>
+                <button id="btnClearPaste" class="action-btn" type="button" style="padding: 11px 16px;">Clear</button>
+              </div>
+            </div>
+
+            <!-- Upload .docx Mode -->
+            <div id="panelManualUpload" class="flex-panel hidden">
+              <div id="articleDropZone" class="studio-dropzone">
+                <input type="file" id="articleFileInput" accept=".docx" style="display: none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="44" height="44" style="color: var(--accent-blue); margin-bottom: 12px;">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <p style="font-weight: 700; font-size: 14.5px; color: var(--text-main); margin: 0 0 6px;">Drop your .docx file here</p>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 0;">or click to browse from your computer</p>
+                <p id="articleUploadedName" class="hidden" style="margin-top: 14px; font-size: 13px; font-weight: 600; color: var(--accent-blue);"></p>
+              </div>
+
+              <div class="input-footer">
+                <button id="btnUploadAndParse" class="action-btn primary" type="button" disabled style="width: 100%; justify-content: center; padding: 11px 16px;">
+                  <span>Upload &amp; Format .docx</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Workspace Folder Mode -->
+            <div id="panelWorkspace" class="flex-panel hidden">
+              <div>
+                <div class="field-label">
+                  <label for="selectArticleDoc">Article document/ Folder</label>
+                  <button id="btnRefreshFiles" class="btn-text" type="button" style="font-size: 12px;">Refresh</button>
+                </div>
+                <select id="selectArticleDoc" class="styled-select" style="width: 100%;">
+                  <option value="">Loading files...</option>
+                </select>
+              </div>
+
+              <div class="helper-note">
+                Pick any Word document saved inside your workspace's <code>Article document/</code> folder to parse it into the same HTML template.
+              </div>
+
+              <div class="input-footer">
+                <button id="btnParseArticle" class="action-btn primary" type="button" style="width: 100%; justify-content: center; padding: 11px 16px;">
+                  <span>Parse &amp; Format Document</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT PANE: Output Studio -->
+        <div class="pane">
+          <div class="pane-header">
+            <div class="pane-title">
+              <span class="pane-dot" style="background: #10b981;"></span>
+              <span>Template Output</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <div class="seg-tabs">
+                <button id="tabOutVisual" class="seg-tab active" type="button">Visual</button>
+                <button id="tabOutHtml" class="seg-tab" type="button">HTML Code</button>
+                <button id="tabOutOutline" class="seg-tab" type="button">Outline</button>
+                <button id="tabOutLogs" class="seg-tab" type="button">Logs</button>
+              </div>
+              <button id="btnCopyHtmlPane" class="action-btn primary" type="button" disabled style="padding: 6px 12px; font-size: 12px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copy HTML</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="pane-body">
+            <!-- Visual Preview -->
+            <div id="viewVisual" class="preview-paper">
+              <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="46" height="46">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                <div style="font-weight: 700; font-size: 15px; color: #3f3f46;">No article formatted yet</div>
+                <div style="font-size: 13px; max-width: 340px;">Paste text on the left or import a <strong>.docx</strong> file to preview the exact LMS template HTML here.</div>
+              </div>
+            </div>
+
+            <!-- HTML Source -->
+            <textarea id="htmlCodeOutput" class="html-editor hidden" readonly aria-label="Generated HTML Template Code" placeholder="Formatted HTML code will appear here..."></textarea>
+
+            <!-- Dynamic Outline -->
+            <div id="viewOutline" class="outline-wrap hidden">
+              <div class="empty-state" style="color: var(--text-muted);">
+                <div style="font-weight: 600;">No outline generated yet</div>
+                <div style="font-size: 12.5px;">Format an article to see every detected category and headline here.</div>
+              </div>
+            </div>
+
+            <!-- Execution Logs -->
+            <div id="viewLogs" class="flex-panel hidden">
+              <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-muted);">
+                <span id="uploadProgressText">Ready</span>
+                <div style="display: flex; align-items: center; gap: 12px;">
+                  <strong id="uploadProgressPct" style="color: var(--text-main);">0%</strong>
+                  <button id="btnClearLog" class="btn-text" type="button" style="font-size: 12px;">Clear Logs</button>
+                </div>
+              </div>
+              <div class="progress-track">
+                <div id="uploadProgressBar" class="progress-fill"></div>
+              </div>
+              <div id="liveConsole" class="terminal-box">
+                <div style="color: #6a9955;">// Article Studio ready. Waiting for input...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="studioToast" class="studio-toast" role="status" aria-live="polite"></div>
+
+  <script type="module">
+    import { initTheme } from './modules/theme.js';
+    initTheme();
+
+    let currentParsedArticle = null;
+    let currentDocxPath = null;
+    let selectedUploadFile = null;
+    let toastTimer = null;
+
+    function showToast(message) {
+      const toast = document.getElementById('studioToast');
+      toast.textContent = message;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+    }
+
+    function setStatus(label) {
+      document.getElementById('statusBanner').innerHTML = `Status: <strong>${label}</strong>`;
+    }
+
+    function log(msg, type = 'info') {
+      const consoleBox = document.getElementById('liveConsole');
+      const time = new Date().toLocaleTimeString();
+      const div = document.createElement('div');
+      const colors = { success: '#4ec9b0', error: '#f44747', warn: '#ce9178', info: '#d4d4d4' };
+      div.style.color = colors[type] || colors.info;
+      div.innerHTML = `<span style="color: #71717a;">[${time}]</span> ${msg}`;
+      consoleBox.appendChild(div);
+      consoleBox.scrollTop = consoleBox.scrollHeight;
+    }
+
+    function setProgress(pct, text) {
+      document.getElementById('uploadProgressBar').style.width = `${pct}%`;
+      document.getElementById('uploadProgressPct').textContent = `${pct}%`;
+      if (text) document.getElementById('uploadProgressText').textContent = text;
+    }
+
+    // Source Tab Switcher
+    const sourcePairs = [
+      ['tabUrlImport', 'panelUrlImport'],
+      ['tabPasteContent', 'panelPasteContent'],
+      ['tabManualUpload', 'panelManualUpload'],
+      ['tabWorkspace', 'panelWorkspace']
+    ];
+    function switchSourceTab(activeTabId) {
+      sourcePairs.forEach(([tId, pId]) => {
+        const active = tId === activeTabId;
+        document.getElementById(tId).classList.toggle('active', active);
+        document.getElementById(pId).classList.toggle('hidden', !active);
+      });
+    }
+    sourcePairs.forEach(([tId]) => {
+      document.getElementById(tId).addEventListener('click', () => switchSourceTab(tId));
+    });
+
+    // Output Tab Switcher
+    const outputPairs = [
+      ['tabOutVisual', 'viewVisual'],
+      ['tabOutHtml', 'htmlCodeOutput'],
+      ['tabOutOutline', 'viewOutline'],
+      ['tabOutLogs', 'viewLogs']
+    ];
+    function switchOutputTab(activeTabId) {
+      outputPairs.forEach(([tId, vId]) => {
+        const active = tId === activeTabId;
+        document.getElementById(tId).classList.toggle('active', active);
+        document.getElementById(vId).classList.toggle('hidden', !active);
+      });
+    }
+    outputPairs.forEach(([tId]) => {
+      document.getElementById(tId).addEventListener('click', () => switchOutputTab(tId));
+    });
+
+    // Live Paste Stats
+    const textareaPaste = document.getElementById('textareaPasteContent');
+    const pasteStats = document.getElementById('pasteStats');
+    function updatePasteStats() {
+      const trimmed = textareaPaste.value.trim();
+      const words = trimmed ? trimmed.split(/\s+/).length : 0;
+      const lines = trimmed ? trimmed.split(/\r?\n/).filter(l => l.trim()).length : 0;
+      pasteStats.textContent = `${words} word${words === 1 ? '' : 's'} · ${lines} line${lines === 1 ? '' : 's'}`;
+    }
+    textareaPaste.addEventListener('input', updatePasteStats);
+
+    // Smart Rich-HTML Paste: preserves line breaks, headings, bullets, and [text](url) links
+    // when copying directly from web pages, Google Docs, or Microsoft Word.
+    textareaPaste.addEventListener('paste', (e) => {
+      const htmlData = e.clipboardData?.getData('text/html');
+      if (!htmlData) return; // Fall back to default plain-text paste
+
+      try {
+        const doc = new DOMParser().parseFromString(htmlData, 'text/html');
+        // Drop non-content elements
+        doc.querySelectorAll('script, style, noscript, iframe, svg').forEach(el => el.remove());
+
+        const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TR', 'BLOCKQUOTE', 'SECTION', 'ARTICLE']);
+
+        function nodeToStructuredText(node) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            return node.textContent.replace(/\s+/g, ' ');
+          }
+          if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+          const tag = node.tagName.toUpperCase();
+          if (tag === 'BR') return '\n';
+
+          if (tag === 'A') {
+            const href = (node.getAttribute('href') || '').trim();
+            const label = node.textContent.replace(/\s+/g, ' ').trim();
+            if (href && /^https?:\/\//i.test(href) && label) {
+              return `[${label}](${href})`;
+            }
+            return label;
+          }
+
+          let inner = '';
+          node.childNodes.forEach(child => { inner += nodeToStructuredText(child); });
+
+          if (BLOCK_TAGS.has(tag)) {
+            const cleaned = inner.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim();
+            return cleaned ? `\n${cleaned}\n` : '';
+          }
+          return inner;
+        }
+
+        const converted = nodeToStructuredText(doc.body)
+          .replace(/\u00a0/g, ' ')
+          .replace(/[ \t]{2,}/g, ' ')
+          .replace(/\n{2,}/g, '\n')
+          .trim();
+
+        if (converted.length > 0) {
+          e.preventDefault();
+          const start = textareaPaste.selectionStart;
+          const end = textareaPaste.selectionEnd;
+          const before = textareaPaste.value.slice(0, start);
+          const after = textareaPaste.value.slice(end);
+          textareaPaste.value = before + converted + after;
+          textareaPaste.selectionStart = textareaPaste.selectionEnd = start + converted.length;
+          updatePasteStats();
+          showToast('Pasted with links & line breaks preserved');
+        }
+      } catch {
+        // Fallback to native paste silently
+      }
+    });
+
+    document.getElementById('btnClearPaste').addEventListener('click', () => {
+      textareaPaste.value = '';
+      document.getElementById('inputArticleTitle').value = '';
+      updatePasteStats();
+      showToast('Input cleared');
+    });
+
+    // Render Formatted Result Across All Output Views
+    function renderParsedArticle(data) {
+      currentParsedArticle = data;
+
+      const grouped = new Map();
+      (data.articles || []).forEach(a => {
+        const cat = a.category || 'UNCATEGORIZED';
+        if (!grouped.has(cat)) grouped.set(cat, []);
+        grouped.get(cat).push(a);
+      });
+
+      const kb = (new Blob([data.fullArticleHtml || '']).size / 1024).toFixed(1);
+      document.getElementById('pillArticleDate').textContent = data.dateText || '—';
+      document.getElementById('pillCategoriesCount').textContent = grouped.size;
+      document.getElementById('pillCardsCount').textContent = data.totalArticles || 0;
+      document.getElementById('pillHtmlSize').textContent = `${kb} KB`;
+
+      // Visual & HTML
+      document.getElementById('viewVisual').innerHTML = data.fullArticleHtml || '';
+      document.getElementById('htmlCodeOutput').value = data.fullArticleHtml || '';
+
+      // Dynamic Outline
+      const outlineEl = document.getElementById('viewOutline');
+      outlineEl.innerHTML = '';
+      let counter = 1;
+      grouped.forEach((items, catName) => {
+        const group = document.createElement('div');
+        group.className = 'outline-group';
+        const head = document.createElement('div');
+        head.className = 'outline-group-head';
+        head.innerHTML = `<span>${catName}</span><span>${items.length}</span>`;
+        group.appendChild(head);
+
+        items.forEach(item => {
+          const row = document.createElement('div');
+          row.className = 'outline-item';
+          const badge = document.createElement('span');
+          badge.className = 'outline-idx';
+          badge.textContent = counter++;
+          const text = document.createElement('span');
+          text.textContent = item.title || 'Untitled';
+          row.appendChild(badge);
+          row.appendChild(text);
+          group.appendChild(row);
+        });
+        outlineEl.appendChild(group);
+      });
+
+      // Enable actions
+      ['btnCopyHtml', 'btnCopyHtmlPane', 'btnCopyFormatted', 'btnDownloadHtml', 'btnPublishArticle'].forEach(id => {
+        document.getElementById(id).disabled = false;
+      });
+      setStatus(`${data.totalArticles} articles ready`);
+    }
+
+    // Actions: Copy HTML / Copy Formatted / Download
+    const btnCopyHtml = document.getElementById('btnCopyHtml');
+    const btnCopyHtmlPane = document.getElementById('btnCopyHtmlPane');
+    const btnCopyFormatted = document.getElementById('btnCopyFormatted');
+    const btnDownloadHtml = document.getElementById('btnDownloadHtml');
+
+    async function copyRawHtml(triggerBtn) {
+      if (!currentParsedArticle?.fullArticleHtml) return;
+      try {
+        await navigator.clipboard.writeText(currentParsedArticle.fullArticleHtml);
+      } catch {
+        const out = document.getElementById('htmlCodeOutput');
+        switchOutputTab('tabOutHtml');
+        out.select();
+        document.execCommand('copy');
+      }
+      log('Copied HTML template code to clipboard.', 'success');
+      showToast('HTML code copied in one click!');
+      if (triggerBtn) {
+        const label = triggerBtn.querySelector('span');
+        if (label) {
+          const orig = label.textContent;
+          label.textContent = 'Copied!';
+          setTimeout(() => { label.textContent = orig; }, 1600);
+        }
+      }
+    }
+
+    btnCopyHtml.addEventListener('click', () => copyRawHtml(btnCopyHtml));
+    btnCopyHtmlPane.addEventListener('click', () => copyRawHtml(btnCopyHtmlPane));
+
+    btnCopyFormatted.addEventListener('click', async () => {
+      if (!currentParsedArticle?.fullArticleHtml) return;
+      const html = currentParsedArticle.fullArticleHtml;
+      try {
+        if (window.ClipboardItem) {
+          const item = new ClipboardItem({
+            'text/html': new Blob([html], { type: 'text/html' }),
+            'text/plain': new Blob([document.getElementById('viewVisual').innerText || html], { type: 'text/plain' })
+          });
+          await navigator.clipboard.write([item]);
+        } else {
+          await navigator.clipboard.writeText(html);
+        }
+        log('Copied formatted rich HTML to clipboard.', 'success');
+        showToast('Formatted article copied');
+      } catch {
+        await navigator.clipboard.writeText(html);
+        log('Copied raw HTML fallback to clipboard.', 'warn');
+        showToast('HTML code copied');
+      }
+    });
+
+    btnDownloadHtml.addEventListener('click', () => {
+      if (!currentParsedArticle?.fullArticleHtml) return;
+      const safeName = (currentParsedArticle.title || 'article')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const blob = new Blob([currentParsedArticle.fullArticleHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeName || 'article'}.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      log(`Downloaded ${safeName || 'article'}.html`, 'success');
+      showToast(`Downloaded ${safeName || 'article'}.html`);
+    });
+
+    // Extract & Format from URL
+    const inputArticleUrl = document.getElementById('inputArticleUrl');
+    const inputUrlTitle = document.getElementById('inputUrlTitle');
+    const btnExtractUrl = document.getElementById('btnExtractUrl');
+
+    document.getElementById('btnClearUrl').addEventListener('click', () => {
+      inputArticleUrl.value = '';
+      inputUrlTitle.value = '';
+      showToast('URL cleared');
+    });
+
+    async function extractFromUrl() {
+      const url = inputArticleUrl.value.trim();
+      const title = inputUrlTitle.value.trim();
+      if (!url) {
+        showToast('Paste an article URL first');
+        inputArticleUrl.focus();
+        return;
+      }
+
+      btnExtractUrl.disabled = true;
+      setStatus('Fetching URL...');
+      setProgress(30, 'Extracting article from URL...');
+      log(`Extracting article from ${url}...`, 'info');
+
+      try {
+        const res = await fetch('/api/parse-article-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, title: title || undefined })
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        currentDocxPath = null;
+        setProgress(100, 'URL extraction complete');
+        log(`Extracted "${data.title}" (${data.totalArticles} articles).`, 'success');
+        renderParsedArticle(data);
+        switchOutputTab('tabOutVisual');
+        document.getElementById('viewVisual').closest('.pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        showToast(`Extracted ${data.totalArticles} articles`);
+      } catch (err) {
+        setProgress(0, 'Failed');
+        setStatus('Extract error');
+        log(`URL extract failed: ${err.message}`, 'error');
+        showToast(err.message);
+      } finally {
+        btnExtractUrl.disabled = false;
+      }
+    }
+
+    btnExtractUrl.addEventListener('click', extractFromUrl);
+    inputArticleUrl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') extractFromUrl();
+    });
+
+    // Format Pasted Content
+    document.getElementById('btnFormatPasted').addEventListener('click', async () => {
+      const text = textareaPaste.value;
+      const title = document.getElementById('inputArticleTitle').value.trim();
+      if (!text.trim()) {
+        showToast('Paste some article content first');
+        textareaPaste.focus();
+        return;
+      }
+
+      const btn = document.getElementById('btnFormatPasted');
+      btn.disabled = true;
+      setStatus('Formatting...');
+      setProgress(40, 'Parsing pasted content...');
+      log('Formatting pasted article content...', 'info');
+
+      try {
+        const res = await fetch('/api/parse-article-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, title: title || undefined })
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        currentDocxPath = null;
+        setProgress(100, 'Formatting complete');
+        log(`Formatted "${data.title}" (${data.totalArticles} articles).`, 'success');
+        renderParsedArticle(data);
+        switchOutputTab('tabOutVisual');
+        document.getElementById('viewVisual').closest('.pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        showToast(`Formatted ${data.totalArticles} articles`);
+      } catch (err) {
+        setProgress(0, 'Failed');
+        setStatus('Format error');
+        log(`Format failed: ${err.message}`, 'error');
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Workspace Files
+    async function loadArticleFiles() {
+      try {
+        const res = await fetch('/api/article-files');
+        const files = await res.json();
+        const select = document.getElementById('selectArticleDoc');
+        select.innerHTML = '';
+        if (!files || files.length === 0) {
+          select.innerHTML = '<option value="">No .docx files found in Article document/</option>';
+          return;
+        }
+        files.forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f.path;
+          opt.textContent = `${f.name} (${f.folder})`;
+          select.appendChild(opt);
+        });
+        currentDocxPath = select.value;
+        log(`Found ${files.length} workspace document(s).`, 'info');
+      } catch (e) {
+        log('Error loading workspace files: ' + e.message, 'error');
+      }
+    }
+
+    document.getElementById('btnRefreshFiles').addEventListener('click', loadArticleFiles);
+
+    document.getElementById('btnParseArticle').addEventListener('click', async () => {
+      const filePath = document.getElementById('selectArticleDoc').value;
+      if (!filePath) {
+        showToast('Select a .docx file first');
+        return;
+      }
+      currentDocxPath = filePath;
+      setStatus('Parsing .docx...');
+      setProgress(30, 'Parsing workspace document...');
+      log(`Parsing ${filePath}...`, 'info');
+
+      try {
+        const res = await fetch(`/api/parse-article?file=${encodeURIComponent(filePath)}`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        setProgress(100, 'Parsing complete');
+        log(`Parsed "${data.title}" (${data.totalArticles} articles).`, 'success');
+        renderParsedArticle(data);
+        switchOutputTab('tabOutVisual');
+        showToast(`Parsed ${data.totalArticles} articles`);
+      } catch (err) {
+        setProgress(0, 'Failed');
+        setStatus('Parse error');
+        log('Parse failed: ' + err.message, 'error');
+        showToast(err.message);
+      }
+    });
+
+    // Manual .docx Upload
+    const dropZone = document.getElementById('articleDropZone');
+    const fileInput = document.getElementById('articleFileInput');
+    const uploadedName = document.getElementById('articleUploadedName');
+    const btnUploadAndParse = document.getElementById('btnUploadAndParse');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files?.length) handleFileSelect(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files?.length) handleFileSelect(e.target.files[0]);
+    });
+
+    function handleFileSelect(file) {
+      if (!file.name.endsWith('.docx')) {
+        showToast('Only .docx files are supported');
+        return;
+      }
+      selectedUploadFile = file;
+      uploadedName.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+      uploadedName.classList.remove('hidden');
+      btnUploadAndParse.disabled = false;
+      log(`Selected ${file.name} for upload.`, 'info');
+    }
+
+    btnUploadAndParse.addEventListener('click', async () => {
+      if (!selectedUploadFile) return;
+      btnUploadAndParse.disabled = true;
+      setStatus('Uploading...');
+      setProgress(25, 'Uploading .docx file...');
+      log(`Uploading ${selectedUploadFile.name}...`, 'info');
+
+      const formData = new FormData();
+      formData.append('docxFile', selectedUploadFile);
+
+      try {
+        const res = await fetch('/api/upload-article-docx', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        currentDocxPath = data.uploadedFile || data.fullPath;
+        setProgress(100, 'Upload & format complete');
+        log(`Uploaded & parsed "${data.title}" (${data.totalArticles} articles).`, 'success');
+        renderParsedArticle(data);
+        loadArticleFiles();
+        switchOutputTab('tabOutVisual');
+        showToast(`Formatted ${data.totalArticles} articles`);
+      } catch (err) {
+        setProgress(0, 'Failed');
+        setStatus('Upload error');
+        log('Upload failed: ' + err.message, 'error');
+        showToast(err.message);
+      } finally {
+        btnUploadAndParse.disabled = false;
+      }
+    });
+
+    // Publish to LMS
+    document.getElementById('btnPublishArticle').addEventListener('click', async () => {
+      if (!currentParsedArticle?.fullArticleHtml && !currentDocxPath) {
+        showToast('Format or parse an article first');
+        return;
+      }
+      const isPasted = !currentDocxPath && currentParsedArticle?.fullArticleHtml;
+      const docxPath = currentDocxPath;
+      const headless = document.getElementById('chkHeadless').checked;
+
+      if (!confirm(`Publish "${currentParsedArticle?.title || 'this article'}" to Course 104 on CareersCloud LMS?`)) {
+        return;
+      }
+
+      const publishBtn = document.getElementById('btnPublishArticle');
+      publishBtn.disabled = true;
+      switchOutputTab('tabOutLogs');
+      setStatus('Publishing...');
+      setProgress(10, 'Initializing Playwright...');
+      log('Starting automated LMS publish...', 'info');
+
+      const sse = new EventSource('/api/upload-stream');
+      sse.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.message) log(data.message, data.type || 'info');
+          if (data.progress !== undefined) setProgress(data.progress, data.message);
+          if (data.type === 'complete') {
+            publishBtn.disabled = false;
+            setStatus('Published');
+            sse.close();
+            showToast('Published to LMS Course 104');
+          }
+          if (data.type === 'error') {
+            publishBtn.disabled = false;
+            setStatus('Publish failed');
+            sse.close();
+            showToast('Publish error: ' + data.message);
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      };
+
+      const payload = isPasted
+        ? {
+            htmlContent: currentParsedArticle.fullArticleHtml,
+            title: currentParsedArticle.title,
+            totalArticles: currentParsedArticle.totalArticles,
+            headless
+          }
+        : { docxPath, headless };
+
+      try {
+        const res = await fetch('/api/upload-article', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const resData = await res.json();
+        if (resData.error) throw new Error(resData.error);
+      } catch (e) {
+        log('Failed to trigger publish: ' + e.message, 'error');
+        setStatus('Publish failed');
+        publishBtn.disabled = false;
+        sse.close();
+      }
+    });
+
+    document.getElementById('btnClearLog').addEventListener('click', () => {
+      document.getElementById('liveConsole').innerHTML = '';
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadArticleFiles();
+      updatePasteStats();
+    });
+  </script>
+</body>
+</html>
