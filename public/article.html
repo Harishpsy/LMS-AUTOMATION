@@ -929,11 +929,13 @@
 
         function isBoldElement(el) {
           const tag = el.tagName.toUpperCase();
-          if (tag === 'STRONG' || tag === 'B') return true;
           const fw = (el.style?.fontWeight || '').trim().toLowerCase();
-          if (fw === 'bold' || fw === 'bolder') return true;
+          // Google Docs / CKEditor wrap selections in <b style="font-weight:normal;"> or 400
+          if (fw === 'normal' || fw === 'lighter') return false;
           const num = parseInt(fw, 10);
-          return !Number.isNaN(num) && num >= 600;
+          if (!Number.isNaN(num)) return num >= 600;
+          if (fw === 'bold' || fw === 'bolder') return true;
+          return tag === 'STRONG' || tag === 'B';
         }
 
         function wrapBoldSegments(text) {
@@ -1014,6 +1016,7 @@
 
         const converted = nodeToStructuredText(doc.body)
           .replace(/\u00a0/g, ' ')
+          .replace(/\*{4}/g, '')
           .split('\n')
           .map(line => {
             const leadMatch = line.match(/^(\s*)/);

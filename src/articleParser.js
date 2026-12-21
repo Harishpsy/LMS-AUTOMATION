@@ -536,7 +536,7 @@ function formatInlineText(text) {
     }
   );
 
-  let html = escapeHtml(withPlaceholders);
+  let html = escapeHtml(withPlaceholders).replace(/\*{4}/g, '');
   // Apply **bold** across text and link placeholders (handles **[link](url)** too)
   html = html.replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
   // Restore anchor tags
@@ -545,11 +545,28 @@ function formatInlineText(text) {
 }
 
 /**
- * Dynamically detect whether a line is an ALL-CAPS category header (no hardcoded topic list).
- * e.g. "NATIONAL AFFAIRS", "BANKING & FINANCE", "SCIENCE & TECHNOLOGY", "SPORTS", etc.
+ * Dynamically detect whether a line is an ALL-CAPS category header (English) or a Hindi CA category header.
+ * e.g. "NATIONAL AFFAIRS", "BANKING & FINANCE", "राष्ट्रीय मामले", "खेल", etc.
  */
+const HINDI_CATEGORIES = new Set([
+  'राष्ट्रीय मामले', 'राष्ट्रीय समाचार',
+  'अंतर्राष्ट्रीय मामले', 'अंतरराष्ट्रीय मामले', 'अंतर्राष्ट्रीय समाचार',
+  'बैंकिंग और वित्त', 'बैंकिंग एवं वित्त',
+  'अर्थव्यवस्था और व्यापार', 'अर्थव्यवस्था एवं व्यापार',
+  'नियुक्तियां और इस्तीफे', 'नियुक्तियाँ और इस्तीफे', 'नियुक्तियां', 'नियुक्तियाँ',
+  'पुरस्कार और सम्मान', 'पुरस्कार एवं सम्मान', 'पुरस्कार',
+  'रक्षा', 'रक्षा समाचार',
+  'विज्ञान और प्रौद्योगिकी', 'विज्ञान एवं प्रौद्योगिकी', 'विज्ञान एवं तकनीक',
+  'पर्यावरण', 'पर्यावरण समाचार',
+  'खेल', 'खेल समाचार',
+  'निधन', 'पुस्तकें और लेखक', 'पुस्तकें एवं लेखक',
+  'महत्वपूर्ण दिवस', 'राज्य समाचार', 'समझौता ज्ञापन', 'समझौते और समझौता ज्ञापन',
+  'शिखर सम्मेलन और सम्मेलन', 'रिपोर्ट और सूचकांक', 'रैंक और रिपोर्ट'
+]);
+
 function matchCategoryLine(line) {
   const cleaned = stripBoldMarkers(line).replace(/\s+/g, ' ').trim().replace(/&amp;/gi, '&');
+  if (HINDI_CATEGORIES.has(cleaned)) return cleaned;
   if (cleaned.length < 4 || cleaned.length > 42) return null;
   if (cleaned !== cleaned.toUpperCase()) return null;
   if (!/^[A-Z][A-Z\s&/-]*[A-Z]$/.test(cleaned)) return null;
@@ -598,11 +615,16 @@ function splitMergedHeadline(line) {
 /**
  * Determine if a standalone short line looks like a news headline (when body follows on next line)
  */
+const HEADING_LABEL_RE = /^(?:[A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanagari}\p{M} &/(),’'–—-]{1,75}):$/u;
+const INLINE_LABEL_RE = /^([A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanagari}\p{M} &/(),’'–—-]{1,65}:)\s+(.+)$/u;
+
 function isLikelyStandaloneHeadline(line) {
   if (matchBulletLine(line)) return false;
   const plain = stripBoldMarkers(line).trim();
   if (plain.length < 18 || plain.length > 220) return false;
-  if (plain.endsWith('.') || plain.endsWith('?') || plain.endsWith('!') || plain.endsWith(':')) return false;
+  if (/[.?!:।॥]$/.test(plain)) return false;
+  // Never treat "Label: description" body lines as headlines (English, Hindi, or mixed)
+  if (INLINE_LABEL_RE.test(plain)) return false;
   if (matchCategoryLine(plain)) return false;
   if (/^\*{3,}$/.test(plain)) return false;
   if (/^Current Affairs Today\b/i.test(plain)) return false;
@@ -611,18 +633,18 @@ function isLikelyStandaloneHeadline(line) {
 
 /**
  * Generically expand merged subheadings and inline labels inside body text.
- * Uses only punctuation/casing structure — zero hardcoded topic names.
+ * Supports English, Hindi (Devanagari), and mixed English+Hindi labels.
  */
 function expandMergedSubheadings(text) {
   if (matchBulletLine(text)) return [text];
 
   let s = text;
 
-  // 1. Insert newline before a capitalized "Label: Text" glued right after sentence-ending punctuation
-  s = s.replace(/([.?!])\s*(?=[A-Z][A-Za-z0-9 &/(),’'-]{2,48}:\s+[A-Z0-9])/g, '$1\n');
+  // 1. Insert newline before a capitalized English, Hindi, or mixed "Label: Text" glued right after sentence-ending punctuation
+  s = s.replace(/([.?!।॥])\s*(?=[A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanagari}\p{M} &/(),’'–—-]{1,60}:\s+)/gu, '$1\n');
 
   // 2. Insert newline when a "Label:" is glued immediately to the next capitalized "SubLabel:" or word (e.g. "Key Details:Background:")
-  s = s.replace(/([A-Za-z0-9)]):(?=[A-Z][a-z])/g, (match, prevChar, offset, full) => {
+  s = s.replace(/([A-Za-z0-9)\p{Script=Devanagari}\p{M}]):(?=[A-Z][a-z]|[\p{Script=Devanagari}])/gu, (match, prevChar, offset, full) => {
     // Avoid splitting URLs (http:, https:) or times
     const before = full.slice(Math.max(0, offset - 5), offset + 1).toLowerCase();
     if (before.endsWith('http') || before.endsWith('https')) return match;
@@ -637,32 +659,45 @@ function expandMergedSubheadings(text) {
 
 /**
  * Format a single body line into template-styled HTML using generic structural rules.
+ * Supports English, Hindi (Devanagari), and mixed English+Hindi headings and inline labels.
  */
 function formatBodyLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return '';
   const plain = stripBoldMarkers(trimmed).trim();
 
-  // Standalone short heading ending with colon (e.g. "Key Details:", "About ...:") -> green bold heading
-  if (/^[A-Z][A-Za-z0-9 &/(),’'-]{1,65}:$/.test(plain)) {
+  // Standalone short heading ending with colon (e.g. "Key Details:", "IGNITE के बारे में:", "प्रमुख विवरण:") -> green bold heading
+  if (HEADING_LABEL_RE.test(plain)) {
     return `<p><span style="color:rgb(51,153,102);"><b style="box-sizing:border-box;"><span style="box-sizing:border-box;"><strong>${escapeHtml(plain)}</strong></span></b></span></p>`;
   }
 
-  // Line starting with a green section label ("About ...:", "Key ...:", "Highlights of ...:") + body
+  // Helper: keep **bold** balanced when source HTML wrapped both "Label:" and the next word(s) in one <strong>
+  const extractBalancedRest = (raw, label) => {
+    const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = raw.match(new RegExp(`^(\\*\\*)?${escapedLabel}(\\*\\*)?\\s*([\\s\\S]+)$`));
+    if (!m) return null;
+    const openedBeforeLabel = Boolean(m[1]);
+    const closedAfterLabel = Boolean(m[2]);
+    let rest = m[3].trim();
+    if (openedBeforeLabel && !closedAfterLabel && rest) {
+      rest = `**${rest}`;
+    }
+    return rest;
+  };
+
+  // Line starting with an English green section label ("About ...:", "Key ...:", "Highlights of ...:") + body
   const greenInlineMatch = plain.match(/^((?:About|Key|Highlights\s+of)\s+[^:]{1,60}:)\s*(.+)$/i);
   if (greenInlineMatch) {
     const label = greenInlineMatch[1].trim();
-    const restMatch = trimmed.match(/^(?:\*\*)?(?:About|Key|Highlights\s+of)\s+[^:]{1,60}:(?:\*\*)?\s*(.+)$/i);
-    const rest = restMatch ? restMatch[1].trim() : greenInlineMatch[2].trim();
+    const rest = extractBalancedRest(trimmed, label) ?? greenInlineMatch[2].trim();
     return `<p><span style="color:rgb(51,153,102);"><b style="box-sizing:border-box;"><span style="box-sizing:border-box;"><strong>${escapeHtml(label)}</strong></span></b></span> ${formatInlineText(rest)}</p>`;
   }
 
-  // Generic inline sub-label line ("Label: description") -> indented bold label
-  const subLabelMatch = plain.match(/^([A-Z][A-Za-z0-9 &/(),’'-]{1,50}:)\s+(.+)$/);
+  // Generic inline sub-label line ("Label: description" / "BRO के बारे में: विवरण" / "पृष्ठभूमि: विवरण") -> indented bold label
+  const subLabelMatch = plain.match(INLINE_LABEL_RE);
   if (subLabelMatch && !/^https?:/i.test(plain)) {
     const label = subLabelMatch[1].trim();
-    const restMatch = trimmed.match(/^(?:\*\*)?[A-Z][A-Za-z0-9 &/(),’'-]{1,50}:(?:\*\*)?\s+(.+)$/);
-    const rest = restMatch ? restMatch[1].trim() : subLabelMatch[2].trim();
+    const rest = extractBalancedRest(trimmed, label) ?? subLabelMatch[2].trim();
     return `<p style="margin-left: 28px; margin-bottom: 14px; line-height: 1.6; font-family:Verdana, BlinkMacSystemFont, -apple-system, &quot;Segoe UI&quot;, Roboto, Oxygen, Ubuntu, Cantarell, &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, sans-serif; font-size:15px;"><strong>${escapeHtml(label)}</strong> ${formatInlineText(rest)}</p>`;
   }
 
@@ -720,9 +755,9 @@ function parseArticleText(rawText, options = {}) {
     throw new Error('Please paste article content before formatting.');
   }
 
-  // Normalize line endings and strip footer trailer ("*******" / "Current Affairs Today (AffairsCloud Today)")
+  // Normalize line endings and strip footer trailer ONLY when "*******" is on its own standalone line
   let normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-  normalized = normalized.replace(/\n?\s*\*{3,}[\s\S]*$/m, '').trim();
+  normalized = normalized.replace(/(?:^|\n)[ \t]*\*{3,}[ \t]*(?:\n|$)[\s\S]*$/, '').trim();
   normalized = normalized.replace(/\n?\s*Current Affairs Today\s*\(AffairsCloud Today\)\s*$/i, '').trim();
 
   // Extract date metadata
@@ -804,7 +839,7 @@ function parseArticleText(rawText, options = {}) {
       const nextLooksLikeBody = nextLine.length > 60 && !matchCategoryLine(nextLine);
       const prevBodyEndedSentence = currentArticle
         && currentArticle.bodyLines.length > 0
-        && /[.!?)\]]$/.test(currentArticle.bodyLines[currentArticle.bodyLines.length - 1]);
+        && /[.!?)।॥\]]$/.test(stripBoldMarkers(currentArticle.bodyLines[currentArticle.bodyLines.length - 1]).trim());
 
       if (!currentArticle || (prevBodyEndedSentence && nextLooksLikeBody)) {
         flushArticle();

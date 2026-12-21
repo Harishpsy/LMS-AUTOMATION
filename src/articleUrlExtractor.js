@@ -90,10 +90,17 @@ function extractMainContentHtml(pageHtml) {
 function extractCategoryFromBlock(blockHtml) {
   const isRed = /color\s*:\s*(?:#ff0000|#f00|#e74c3c|rgb\(\s*255\s*,\s*0\s*,\s*0\s*\))/i.test(blockHtml);
   const text = stripTags(blockHtml);
-  if (!text || text.length < 4 || text.length > 48) return null;
+  if (!text || text.length < 3 || text.length > 48) return null;
+  const wordCount = text.split(/[\s&/-]+/).filter(Boolean).length;
+  const hasDevanagari = /\p{Script=Devanagari}/u.test(text);
+  // Accept red Devanagari category headers (Hindi has no uppercase)
+  if (isRed && hasDevanagari && wordCount <= 5 && !/[.?!।॥:]$/.test(text)) {
+    return text;
+  }
+  if (text.length < 4) return null;
   if (text !== text.toUpperCase()) return null;
   if (!/^[A-Z][A-Z\s&/-]*[A-Z]$/.test(text)) return null;
-  if (isRed || text.split(/[\s&/-]+/).length <= 5) {
+  if (isRed || wordCount <= 5) {
     return text;
   }
   return null;
