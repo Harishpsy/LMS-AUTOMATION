@@ -356,6 +356,101 @@
       max-width: 100%;
       height: auto;
     }
+    .select-all-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .select-all-pill input {
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+      accent-color: #2563eb;
+    }
+    .preview-card-wrap {
+      position: relative;
+      margin-bottom: 20px;
+      border-radius: 8px;
+      transition: opacity 0.18s ease, filter 0.18s ease, background-color 0.18s ease;
+    }
+    .preview-card-wrap.is-excluded {
+      opacity: 0.42;
+      filter: grayscale(1);
+    }
+    .preview-card-wrap.is-excluded > .preview-card-body > div {
+      background-color: #e4e4e7 !important;
+    }
+    .preview-card-wrap > .preview-card-body > div {
+      margin-bottom: 0 !important;
+    }
+    .outline-check {
+      flex-shrink: 0;
+      width: 15px;
+      height: 15px;
+      margin-top: 3px;
+      cursor: pointer;
+      accent-color: #2563eb;
+    }
+    .outline-item.is-excluded {
+      opacity: 0.48;
+    }
+    .summary-row-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+      text-align: left;
+    }
+    .summary-row-label input {
+      flex-shrink: 0;
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      accent-color: #2563eb;
+    }
+    tr.is-excluded {
+      opacity: 0.42;
+      text-decoration: line-through;
+    }
+    .summary-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      max-width: 710px;
+      margin: 0 auto 8px auto;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: #f4f4f5;
+      border: 1px solid #d4d4d8;
+      font-size: 12px;
+      font-weight: 600;
+      color: #27272a;
+    }
+    .summary-toolbar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .summary-toolbar input {
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+      accent-color: #2563eb;
+    }
     .empty-state {
       height: 100%;
       min-height: 260px;
@@ -762,6 +857,10 @@
               <span>Template Output</span>
             </div>
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <label id="selectAllWrap" class="select-all-pill hidden" title="Include or exclude all articles when copying HTML">
+                <input type="checkbox" id="chkSelectAll" checked>
+                <span id="selectAllLabel">Select All (0/0)</span>
+              </label>
               <div class="seg-tabs">
                 <button id="tabOutVisual" class="seg-tab active" type="button">Visual</button>
                 <button id="tabOutHtml" class="seg-tab" type="button">HTML Code</button>
@@ -836,6 +935,8 @@
     let currentDocxPath = null;
     let selectedUploadFile = null;
     let toastTimer = null;
+    let parsedSections = null; // { introHtml, cardHtmls, footerHtml }
+    let selectedIndices = new Set();
 
     function showToast(message) {
       const toast = document.getElementById('studioToast');
@@ -1052,28 +1153,288 @@
       showToast('Input cleared');
     });
 
+    // Split fullArticleHtml into intro, individual article card HTML blocks, and footer
+    function splitArticleHtmlSections(fullHtml) {
+      const doc = new DOMParser().parseFromString(fullHtml || '', 'text/html');
+      const children = Array.from(doc.body.children);
+      const isCardEl = (el) => {
+        if (el.tagName !== 'DIV') return false;
+        const style = (el.getAttribute('style') || '').toLowerCase();
+        return style.includes('border-radius:8px') && style.includes('border:1px solid #ddd');
+      };
+
+      const introParts = [];
+      const cardHtmls = [];
+      const footerParts = [];
+      let seenFirstCard = false;
+      let passedLastCard = false;
+
+      // Locate last card index so anything between cards stays clean
+      let lastCardIdx = -1;
+      children.forEach((el, idx) => {
+        if (isCardEl(el)) lastCardIdx = idx;
+      });
+
+      children.forEach((el, idx) => {
+        if (isCardEl(el)) {
+          seenFirstCard = true;
+          cardHtmls.push(el.outerHTML);
+        } else if (!seenFirstCard) {
+          introParts.push(el.outerHTML);
+        } else if (idx > lastCardIdx) {
+          passedLastCard = true;
+          footerParts.push(el.outerHTML);
+        }
+      });
+
+      return {
+        introHtml: introParts.join('\n'),
+        cardHtmls,
+        footerHtml: footerParts.join('\n'),
+        hasCards: cardHtmls.length > 0 && passedLastCard || cardHtmls.length > 0
+      };
+    }
+
+    function buildCategoryHeaderHtml(categoryName) {
+      const safe = String(categoryName || 'CURRENT AFFAIRS')
+        .toUpperCase()
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return `<h2 style="color:#e74c3c;font-size:16px;font-weight:bold;margin-bottom:16px;text-align:center;font-family:Verdana, BlinkMacSystemFont, -apple-system, &quot;Segoe UI&quot;, Roboto, Oxygen, Ubuntu, Cantarell, &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, sans-serif;">\n        <strong style="color:rgb(255, 0, 0);">${safe}</strong>\n    </h2>`;
+    }
+
+    // Build HTML containing only the checked articles, keeping category headers and summary table accurate
+    function getSelectedHtml() {
+      if (!currentParsedArticle?.fullArticleHtml) return '';
+      if (!parsedSections || parsedSections.cardHtmls.length === 0) {
+        return selectedIndices.size > 0 ? currentParsedArticle.fullArticleHtml : '';
+      }
+
+      const articles = currentParsedArticle.articles || [];
+      const total = parsedSections.cardHtmls.length;
+      const ordered = [];
+      for (let i = 0; i < total; i++) {
+        if (selectedIndices.has(i)) ordered.push(i);
+      }
+      if (ordered.length === 0) return '';
+
+      // If all articles are selected, return the exact original HTML untouched
+      if (ordered.length === total) {
+        return currentParsedArticle.fullArticleHtml;
+      }
+
+      // Build selected card HTMLs, re-assigning red category <h2> only when category changes
+      let prevCat = '';
+      const selectedCardBlocks = ordered.map(idx => {
+        const doc = new DOMParser().parseFromString(parsedSections.cardHtmls[idx], 'text/html');
+        const cardEl = doc.body.firstElementChild;
+        if (!cardEl) return parsedSections.cardHtmls[idx];
+
+        const cat = (articles[idx]?.category || 'CURRENT AFFAIRS').toUpperCase();
+        const existingH2 = cardEl.querySelector(':scope > h2');
+        if (cat !== prevCat) {
+          prevCat = cat;
+          if (!existingH2) {
+            const temp = document.createElement('div');
+            temp.innerHTML = buildCategoryHeaderHtml(cat);
+            cardEl.insertBefore(temp.firstElementChild, cardEl.firstChild);
+          }
+        } else if (existingH2) {
+          existingH2.remove();
+        }
+        return cardEl.outerHTML;
+      });
+
+      // Filter summary table rows inside footerHtml to only the selected article indices
+      let footerHtml = parsedSections.footerHtml;
+      if (footerHtml) {
+        const fDoc = new DOMParser().parseFromString(footerHtml, 'text/html');
+        const tbody = fDoc.querySelector('figure.table table tbody');
+        if (tbody) {
+          const rows = Array.from(tbody.querySelectorAll('tr'));
+          if (rows.length === total) {
+            rows.forEach((row, idx) => {
+              if (!selectedIndices.has(idx)) row.remove();
+            });
+            footerHtml = Array.from(fDoc.body.children).map(el => el.outerHTML).join('\n');
+          }
+        }
+      }
+
+      return [parsedSections.introHtml, ...selectedCardBlocks, footerHtml].filter(Boolean).join('\n');
+    }
+
+    // Keep Select All, Visual card checkboxes, Outline checkboxes, HTML Code, and counters in sync
+    function syncSelectionUI() {
+      const total = parsedSections?.cardHtmls.length || currentParsedArticle?.articles?.length || 0;
+      const count = selectedIndices.size;
+
+      const chkAll = document.getElementById('chkSelectAll');
+      const lblAll = document.getElementById('selectAllLabel');
+      const wrapAll = document.getElementById('selectAllWrap');
+      if (total > 0) {
+        wrapAll.classList.remove('hidden');
+        chkAll.checked = count === total;
+        chkAll.indeterminate = count > 0 && count < total;
+        lblAll.textContent = count === total ? `All (${count}/${total})` : `Selected (${count}/${total})`;
+      } else {
+        wrapAll.classList.add('hidden');
+      }
+
+      document.querySelectorAll('.preview-card-wrap').forEach(cardWrap => {
+        const idx = Number(cardWrap.dataset.index);
+        cardWrap.classList.toggle('is-excluded', !selectedIndices.has(idx));
+      });
+
+      document.querySelectorAll('.js-article-check').forEach(cb => {
+        const idx = Number(cb.dataset.index);
+        const checked = selectedIndices.has(idx);
+        cb.checked = checked;
+        const outlineRow = cb.closest('.outline-item');
+        if (outlineRow) outlineRow.classList.toggle('is-excluded', !checked);
+        const summaryRow = cb.closest('tr');
+        if (summaryRow) summaryRow.classList.toggle('is-excluded', !checked);
+      });
+
+      const chkTableAll = document.getElementById('chkTableSelectAll');
+      const lblTableAll = document.getElementById('tableSelectAllLabel');
+      if (chkTableAll && total > 0) {
+        chkTableAll.checked = count === total;
+        chkTableAll.indeterminate = count > 0 && count < total;
+        if (lblTableAll) {
+          lblTableAll.textContent = count === total ? `All Selected (${count}/${total})` : `Selected (${count}/${total})`;
+        }
+      }
+
+      const selectedHtml = getSelectedHtml();
+      document.getElementById('htmlCodeOutput').value = selectedHtml;
+      const kb = (new Blob([selectedHtml]).size / 1024).toFixed(1);
+      document.getElementById('pillCardsCount').textContent = count === total ? `${total}` : `${count}/${total}`;
+      document.getElementById('pillHtmlSize').textContent = `${kb} KB`;
+      setStatus(count === 0 ? 'None selected' : (count === total ? `${total} articles ready` : `${count} of ${total} selected`));
+    }
+
+    document.getElementById('chkSelectAll').addEventListener('change', (e) => {
+      const total = parsedSections?.cardHtmls.length || currentParsedArticle?.articles?.length || 0;
+      selectedIndices.clear();
+      if (e.target.checked) {
+        for (let i = 0; i < total; i++) selectedIndices.add(i);
+      }
+      syncSelectionUI();
+    });
+
     // Render Formatted Result Across All Output Views
     function renderParsedArticle(data) {
       currentParsedArticle = data;
+      parsedSections = splitArticleHtmlSections(data.fullArticleHtml || '');
+      const articles = data.articles || [];
+      const total = parsedSections.cardHtmls.length || articles.length;
+
+      // Default: select all articles
+      selectedIndices = new Set();
+      for (let i = 0; i < total; i++) selectedIndices.add(i);
 
       const grouped = new Map();
-      (data.articles || []).forEach(a => {
+      articles.forEach((a, idx) => {
         const cat = a.category || 'UNCATEGORIZED';
         if (!grouped.has(cat)) grouped.set(cat, []);
-        grouped.get(cat).push(a);
+        grouped.get(cat).push({ ...a, _index: idx });
       });
 
-      const kb = (new Blob([data.fullArticleHtml || '']).size / 1024).toFixed(1);
       document.getElementById('pillArticleDate').textContent = data.dateText || '—';
       document.getElementById('pillCategoriesCount').textContent = grouped.size;
-      document.getElementById('pillCardsCount').textContent = data.totalArticles || 0;
-      document.getElementById('pillHtmlSize').textContent = `${kb} KB`;
 
-      // Visual & HTML
-      document.getElementById('viewVisual').innerHTML = data.fullArticleHtml || '';
-      document.getElementById('htmlCodeOutput').value = data.fullArticleHtml || '';
+      // Visual preview with per-card selection checkboxes (wrapper is NOT included in copied HTML)
+      const visualEl = document.getElementById('viewVisual');
+      if (parsedSections.cardHtmls.length > 0) {
+        visualEl.innerHTML = '';
 
-      // Dynamic Outline
+        if (parsedSections.introHtml) {
+          const introDiv = document.createElement('div');
+          introDiv.innerHTML = parsedSections.introHtml;
+          visualEl.appendChild(introDiv);
+        }
+
+        parsedSections.cardHtmls.forEach((cardHtml, idx) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'preview-card-wrap';
+          wrap.dataset.index = String(idx);
+
+          const body = document.createElement('div');
+          body.className = 'preview-card-body';
+          body.innerHTML = cardHtml;
+
+          wrap.appendChild(body);
+          visualEl.appendChild(wrap);
+        });
+
+        if (parsedSections.footerHtml) {
+          const footerDiv = document.createElement('div');
+          footerDiv.innerHTML = parsedSections.footerHtml;
+
+          // Inject synced checkboxes into the live summary table rows (never alters copied HTML)
+          const summaryFigure = footerDiv.querySelector('figure.table');
+          const summaryRows = summaryFigure ? Array.from(summaryFigure.querySelectorAll('table tbody tr')) : [];
+          if (summaryRows.length === parsedSections.cardHtmls.length && summaryRows.length > 0) {
+            const bar = document.createElement('div');
+            bar.className = 'summary-toolbar';
+            const allLabel = document.createElement('label');
+            const chkAllTable = document.createElement('input');
+            chkAllTable.type = 'checkbox';
+            chkAllTable.id = 'chkTableSelectAll';
+            chkAllTable.checked = true;
+            chkAllTable.addEventListener('change', (e) => {
+              selectedIndices.clear();
+              if (e.target.checked) {
+                for (let i = 0; i < summaryRows.length; i++) selectedIndices.add(i);
+              }
+              syncSelectionUI();
+            });
+            const lblSpan = document.createElement('span');
+            lblSpan.id = 'tableSelectAllLabel';
+            lblSpan.textContent = `All Selected (${summaryRows.length}/${summaryRows.length})`;
+            allLabel.appendChild(chkAllTable);
+            allLabel.appendChild(lblSpan);
+            const hint = document.createElement('span');
+            hint.style.color = '#71717a';
+            hint.textContent = 'Uncheck any headline to exclude from Copy HTML';
+            bar.appendChild(allLabel);
+            bar.appendChild(hint);
+            summaryFigure.parentNode.insertBefore(bar, summaryFigure);
+
+            summaryRows.forEach((row, idx) => {
+              const td = row.querySelector('td');
+              if (!td) return;
+              const existingText = td.innerHTML.trim();
+              const label = document.createElement('label');
+              label.className = 'summary-row-label';
+              const cb = document.createElement('input');
+              cb.type = 'checkbox';
+              cb.className = 'js-article-check';
+              cb.dataset.index = String(idx);
+              cb.checked = true;
+              cb.addEventListener('change', () => {
+                if (cb.checked) selectedIndices.add(idx);
+                else selectedIndices.delete(idx);
+                syncSelectionUI();
+              });
+              const textSpan = document.createElement('span');
+              textSpan.innerHTML = existingText;
+              label.appendChild(cb);
+              label.appendChild(textSpan);
+              td.innerHTML = '';
+              td.appendChild(label);
+            });
+          }
+
+          visualEl.appendChild(footerDiv);
+        }
+      } else {
+        visualEl.innerHTML = data.fullArticleHtml || '';
+      }
+
+      // Dynamic Outline with synced checkboxes
       const outlineEl = document.getElementById('viewOutline');
       outlineEl.innerHTML = '';
       let counter = 1;
@@ -1088,11 +1449,22 @@
         items.forEach(item => {
           const row = document.createElement('div');
           row.className = 'outline-item';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'outline-check js-article-check';
+          cb.dataset.index = String(item._index);
+          cb.checked = true;
+          cb.addEventListener('change', () => {
+            if (cb.checked) selectedIndices.add(item._index);
+            else selectedIndices.delete(item._index);
+            syncSelectionUI();
+          });
           const badge = document.createElement('span');
           badge.className = 'outline-idx';
           badge.textContent = counter++;
           const text = document.createElement('span');
           text.textContent = item.title || 'Untitled';
+          row.appendChild(cb);
           row.appendChild(badge);
           row.appendChild(text);
           group.appendChild(row);
@@ -1104,7 +1476,7 @@
       ['btnCopyHtml', 'btnCopyHtmlPane', 'btnCopyFormatted', 'btnDownloadHtml', 'btnPublishArticle'].forEach(id => {
         document.getElementById(id).disabled = false;
       });
-      setStatus(`${data.totalArticles} articles ready`);
+      syncSelectionUI();
     }
 
     // Actions: Copy HTML / Copy Formatted / Download
@@ -1115,16 +1487,25 @@
 
     async function copyRawHtml(triggerBtn) {
       if (!currentParsedArticle?.fullArticleHtml) return;
+      const html = getSelectedHtml();
+      if (!html) {
+        showToast('Select at least one article to copy');
+        return;
+      }
       try {
-        await navigator.clipboard.writeText(currentParsedArticle.fullArticleHtml);
+        await navigator.clipboard.writeText(html);
       } catch {
         const out = document.getElementById('htmlCodeOutput');
         switchOutputTab('tabOutHtml');
         out.select();
         document.execCommand('copy');
       }
-      log('Copied HTML template code to clipboard.', 'success');
-      showToast('HTML code copied in one click!');
+      const total = parsedSections?.cardHtmls.length || currentParsedArticle?.articles?.length || 0;
+      const msg = selectedIndices.size < total
+        ? `Copied HTML for ${selectedIndices.size}/${total} selected article(s)!`
+        : 'HTML code copied in one click!';
+      log(msg, 'success');
+      showToast(msg);
       if (triggerBtn) {
         const label = triggerBtn.querySelector('span');
         if (label) {
@@ -1140,19 +1521,29 @@
 
     btnCopyFormatted.addEventListener('click', async () => {
       if (!currentParsedArticle?.fullArticleHtml) return;
-      const html = currentParsedArticle.fullArticleHtml;
+      const html = getSelectedHtml();
+      if (!html) {
+        showToast('Select at least one article to copy');
+        return;
+      }
+      const tempDoc = new DOMParser().parseFromString(html, 'text/html');
+      const plainText = tempDoc.body.textContent || html;
       try {
         if (window.ClipboardItem) {
           const item = new ClipboardItem({
             'text/html': new Blob([html], { type: 'text/html' }),
-            'text/plain': new Blob([document.getElementById('viewVisual').innerText || html], { type: 'text/plain' })
+            'text/plain': new Blob([plainText], { type: 'text/plain' })
           });
           await navigator.clipboard.write([item]);
         } else {
           await navigator.clipboard.writeText(html);
         }
-        log('Copied formatted rich HTML to clipboard.', 'success');
-        showToast('Formatted article copied');
+        const total = parsedSections?.cardHtmls.length || currentParsedArticle?.articles?.length || 0;
+        const msg = selectedIndices.size < total
+          ? `Copied formatted ${selectedIndices.size}/${total} article(s)`
+          : 'Formatted article copied';
+        log(msg, 'success');
+        showToast(msg);
       } catch {
         await navigator.clipboard.writeText(html);
         log('Copied raw HTML fallback to clipboard.', 'warn');
@@ -1162,11 +1553,16 @@
 
     btnDownloadHtml.addEventListener('click', () => {
       if (!currentParsedArticle?.fullArticleHtml) return;
+      const html = getSelectedHtml();
+      if (!html) {
+        showToast('Select at least one article to download');
+        return;
+      }
       const safeName = (currentParsedArticle.title || 'article')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
-      const blob = new Blob([currentParsedArticle.fullArticleHtml], { type: 'text/html;charset=utf-8' });
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1400,11 +1796,19 @@
         showToast('Format or parse an article first');
         return;
       }
-      const isPasted = !currentDocxPath && currentParsedArticle?.fullArticleHtml;
+      const total = parsedSections?.cardHtmls.length || currentParsedArticle?.articles?.length || 0;
+      const hasPartialSelection = total > 0 && selectedIndices.size < total;
+      const selectedHtml = getSelectedHtml();
+      if (!selectedHtml) {
+        showToast('Select at least one article to publish');
+        return;
+      }
+      const isPasted = (!currentDocxPath || hasPartialSelection) && selectedHtml;
       const docxPath = currentDocxPath;
       const headless = document.getElementById('chkHeadless').checked;
 
-      if (!confirm(`Publish "${currentParsedArticle?.title || 'this article'}" to Course 104 on CareersCloud LMS?`)) {
+      const selectedCount = selectedIndices.size || currentParsedArticle?.totalArticles || 0;
+      if (!confirm(`Publish ${selectedCount} article(s) of "${currentParsedArticle?.title || 'this article'}" to Course 104 on CareersCloud LMS?`)) {
         return;
       }
 
@@ -1440,9 +1844,9 @@
 
       const payload = isPasted
         ? {
-            htmlContent: currentParsedArticle.fullArticleHtml,
+            htmlContent: selectedHtml,
             title: currentParsedArticle.title,
-            totalArticles: currentParsedArticle.totalArticles,
+            totalArticles: selectedCount,
             headless
           }
         : { docxPath, headless };
