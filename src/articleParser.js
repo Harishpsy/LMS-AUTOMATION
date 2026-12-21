@@ -502,23 +502,46 @@ function escapeHtml(str) {
 }
 
 /**
- * Convert inline markdown links [text](url) and escape unsafe HTML
+ * Strip markdown bold markers (**...**) for structural detection
+ */
+function stripBoldMarkers(str) {
+  return String(str).replace(/\*\*/g, '');
+}
+
+/**
+ * Detect whether a line is a bullet item (e.g. "• text", "- text", "* text").
+ * Returns { level, text } or null.
+ */
+function matchBulletLine(rawLine) {
+  const m = String(rawLine).match(/^([ \t]*)(?:[•●▪◦‣]|-|\*)\s+(.+)$/);
+  if (!m) return null;
+  const leadingSpaces = m[1].replace(/\t/g, '  ').length;
+  const level = Math.floor(leadingSpaces / 2);
+  return { level, text: m[2].trim() };
+}
+
+/**
+ * Convert inline markdown links [text](url) and **bold** markers, escaping unsafe HTML
  */
 function formatInlineText(text) {
-  const linkRegex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
-  let result = '';
-  let lastIdx = 0;
-  let match;
+  const links = [];
+  const withPlaceholders = String(text).replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    (match, label, url) => {
+      const idx = links.length;
+      const safeLabel = escapeHtml(label.trim()).replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+      const safeUrl = url.trim().replace(/"/g, '&quot;');
+      links.push(`<a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`);
+      return `__LMS_LINK_${idx}__`;
+    }
+  );
 
-  while ((match = linkRegex.exec(text)) !== null) {
-    result += escapeHtml(text.slice(lastIdx, match.index));
-    const linkText = escapeHtml(match[1].trim());
-    const url = match[2].trim().replace(/"/g, '&quot;');
-    result += `<a href="${url}" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
-    lastIdx = linkRegex.lastIndex;
-  }
-  result += escapeHtml(text.slice(lastIdx));
-  return result;
+  let html = escapeHtml(withPlaceholders);
+  // Apply **bold** across text and link placeholders (handles **[link](url)** too)
+  html = html.replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
+  // Restore anchor tags
+  html = html.replace(/__LMS_LINK_(\d+)__/g, (_, idx) => links[Number(idx)] || '');
+  return html;
 }
 
 /**
@@ -526,7 +549,7 @@ function formatInlineText(text) {
  * e.g. "NATIONAL AFFAIRS", "BANKING & FINANCE", "SCIENCE & TECHNOLOGY", "SPORTS", etc.
  */
 function matchCategoryLine(line) {
-  const cleaned = line.replace(/\s+/g, ' ').trim().replace(/&amp;/gi, '&');
+  const cleaned = stripBoldMarkers(line).replace(/\s+/g, ' ').trim().replace(/&amp;/gi, '&');
   if (cleaned.length < 4 || cleaned.length > 42) return null;
   if (cleaned !== cleaned.toUpperCase()) return null;
   if (!/^[A-Z][A-Z\s&/-]*[A-Z]$/.test(cleaned)) return null;
@@ -541,8 +564,10 @@ function matchCategoryLine(line) {
  * Uses generic linguistic/date boundaries — no hardcoded topics.
  */
 function splitMergedHeadline(line) {
-  // Never split lines that start with typical body-sentence/subheading prefixes
-  if (/^(?:About|Key|Highlights|Background|Objective|Note|On\s+\d|In\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)|During|Since|As\s+per|According\s+to)\b/i.test(line)) {
+  // Never split bullet lines or typical body-sentence/subheading prefixes
+  if (matchBulletLine(line)) return null;
+  const plain = stripBoldMarkers(line);
+  if (/^(?:About|Key|Highlights|Background|Objective|Note|On\s+\d|In\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)|During|Since|As\s+per|According\s+to)\b/i.test(plain)) {
     return null;
   }
 
@@ -558,7 +583,7 @@ function splitMergedHeadline(line) {
   ];
 
   for (const re of openerPatterns) {
-    const m = line.match(re);
+    const m = plain.match(re);
     if (m) {
       const candidateHl = m[1].trim();
       const rest = m[2].trim();
@@ -574,11 +599,13 @@ function splitMergedHeadline(line) {
  * Determine if a standalone short line looks like a news headline (when body follows on next line)
  */
 function isLikelyStandaloneHeadline(line) {
-  if (line.length < 18 || line.length > 220) return false;
-  if (line.endsWith('.') || line.endsWith('?') || line.endsWith('!') || line.endsWith(':')) return false;
-  if (matchCategoryLine(line)) return false;
-  if (/^\*{3,}$/.test(line)) return false;
-  if (/^Current Affairs Today\b/i.test(line)) return false;
+  if (matchBulletLine(line)) return false;
+  const plain = stripBoldMarkers(line).trim();
+  if (plain.length < 18 || plain.length > 220) return false;
+  if (plain.endsWith('.') || plain.endsWith('?') || plain.endsWith('!') || plain.endsWith(':')) return false;
+  if (matchCategoryLine(plain)) return false;
+  if (/^\*{3,}$/.test(plain)) return false;
+  if (/^Current Affairs Today\b/i.test(plain)) return false;
   return true;
 }
 
@@ -587,6 +614,8 @@ function isLikelyStandaloneHeadline(line) {
  * Uses only punctuation/casing structure — zero hardcoded topic names.
  */
 function expandMergedSubheadings(text) {
+  if (matchBulletLine(text)) return [text];
+
   let s = text;
 
   // 1. Insert newline before a capitalized "Label: Text" glued right after sentence-ending punctuation
@@ -612,25 +641,28 @@ function expandMergedSubheadings(text) {
 function formatBodyLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return '';
+  const plain = stripBoldMarkers(trimmed).trim();
 
   // Standalone short heading ending with colon (e.g. "Key Details:", "About ...:") -> green bold heading
-  if (/^[A-Z][A-Za-z0-9 &/(),’'-]{1,65}:$/.test(trimmed)) {
-    return `<p><span style="color:rgb(51,153,102);"><b style="box-sizing:border-box;"><span style="box-sizing:border-box;"><strong>${escapeHtml(trimmed)}</strong></span></b></span></p>`;
+  if (/^[A-Z][A-Za-z0-9 &/(),’'-]{1,65}:$/.test(plain)) {
+    return `<p><span style="color:rgb(51,153,102);"><b style="box-sizing:border-box;"><span style="box-sizing:border-box;"><strong>${escapeHtml(plain)}</strong></span></b></span></p>`;
   }
 
   // Line starting with a green section label ("About ...:", "Key ...:", "Highlights of ...:") + body
-  const greenInlineMatch = trimmed.match(/^((?:About|Key|Highlights\s+of)\s+[^:]{1,60}:)\s*(.+)$/i);
+  const greenInlineMatch = plain.match(/^((?:About|Key|Highlights\s+of)\s+[^:]{1,60}:)\s*(.+)$/i);
   if (greenInlineMatch) {
     const label = greenInlineMatch[1].trim();
-    const rest = greenInlineMatch[2].trim();
+    const restMatch = trimmed.match(/^(?:\*\*)?(?:About|Key|Highlights\s+of)\s+[^:]{1,60}:(?:\*\*)?\s*(.+)$/i);
+    const rest = restMatch ? restMatch[1].trim() : greenInlineMatch[2].trim();
     return `<p><span style="color:rgb(51,153,102);"><b style="box-sizing:border-box;"><span style="box-sizing:border-box;"><strong>${escapeHtml(label)}</strong></span></b></span> ${formatInlineText(rest)}</p>`;
   }
 
   // Generic inline sub-label line ("Label: description") -> indented bold label
-  const subLabelMatch = trimmed.match(/^([A-Z][A-Za-z0-9 &/(),’'-]{1,50}:)\s+(.+)$/);
-  if (subLabelMatch && !/^https?:/i.test(trimmed)) {
+  const subLabelMatch = plain.match(/^([A-Z][A-Za-z0-9 &/(),’'-]{1,50}:)\s+(.+)$/);
+  if (subLabelMatch && !/^https?:/i.test(plain)) {
     const label = subLabelMatch[1].trim();
-    const rest = subLabelMatch[2].trim();
+    const restMatch = trimmed.match(/^(?:\*\*)?[A-Z][A-Za-z0-9 &/(),’'-]{1,50}:(?:\*\*)?\s+(.+)$/);
+    const rest = restMatch ? restMatch[1].trim() : subLabelMatch[2].trim();
     return `<p style="margin-left: 28px; margin-bottom: 14px; line-height: 1.6; font-family:Verdana, BlinkMacSystemFont, -apple-system, &quot;Segoe UI&quot;, Roboto, Oxygen, Ubuntu, Cantarell, &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, sans-serif; font-size:15px;"><strong>${escapeHtml(label)}</strong> ${formatInlineText(rest)}</p>`;
   }
 
@@ -638,8 +670,49 @@ function formatBodyLine(line) {
 }
 
 /**
+ * Convert a sequence of expanded body lines (including nested bullet lines) into HTML.
+ */
+function formatBodyLinesToHtml(expandedLines) {
+  const output = [];
+  let openDepth = 0;
+
+  const closeListsTo = (targetDepth) => {
+    while (openDepth > targetDepth) {
+      output.push('</li></ul>');
+      openDepth--;
+    }
+  };
+
+  for (const rawLine of expandedLines) {
+    const bullet = matchBulletLine(rawLine);
+    if (bullet) {
+      const targetDepth = bullet.level + 1;
+      if (targetDepth > openDepth) {
+        while (openDepth < targetDepth) {
+          output.push('<ul>');
+          openDepth++;
+        }
+      } else if (targetDepth < openDepth) {
+        closeListsTo(targetDepth);
+        output.push('</li>');
+      } else {
+        output.push('</li>');
+      }
+      output.push(`<li>${formatInlineText(bullet.text)}`);
+    } else {
+      closeListsTo(0);
+      const formatted = formatBodyLine(rawLine);
+      if (formatted) output.push(formatted);
+    }
+  }
+
+  closeListsTo(0);
+  return output.join('\n');
+}
+
+/**
  * Parse raw pasted Current Affairs text into the exact LMS HTML template format.
- * @param {string} rawText - Pasted plain text (supports markdown [text](url) links)
+ * @param {string} rawText - Pasted plain text (supports markdown [text](url) links, **bold**, and bullet lines)
  * @param {object} options - Optional { title, dateText }
  */
 function parseArticleText(rawText, options = {}) {
@@ -667,8 +740,9 @@ function parseArticleText(rawText, options = {}) {
   const yearText = yearMatch ? yearMatch[1] : String(now.getFullYear());
   const docTitle = rawTitle || `Current Affairs ${dateText}`;
 
-  // Split into non-empty trimmed lines
-  const lines = normalized.split('\n').map(l => l.trim()).filter(Boolean);
+  // Split into non-empty lines while preserving leading indentation on bullet items
+  const rawLines = normalized.split('\n').filter(l => l.trim());
+  const lines = rawLines.map(l => (matchBulletLine(l) ? l.replace(/\s+$/, '') : l.trim()));
 
   const cardArticles = [];
   const headlines = [];
@@ -682,16 +756,17 @@ function parseArticleText(rawText, options = {}) {
     for (const bl of currentArticle.bodyLines) {
       expandedLines.push(...expandMergedSubheadings(bl));
     }
-    const contentHtml = expandedLines.map(formatBodyLine).filter(Boolean).join('\n');
+    const contentHtml = formatBodyLinesToHtml(expandedLines);
     const showCategoryHeader = currentArticle.category !== lastShownCat;
     lastShownCat = currentArticle.category;
+    const cleanTitle = stripBoldMarkers(currentArticle.title).trim();
     cardArticles.push({
       category: currentArticle.category,
       showCategoryHeader,
-      title: currentArticle.title,
+      title: cleanTitle,
       contentHtml
     });
-    headlines.push(currentArticle.title);
+    headlines.push(cleanTitle);
     currentArticle = null;
   };
 

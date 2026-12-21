@@ -924,9 +924,30 @@
         // Drop non-content elements
         doc.querySelectorAll('script, style, noscript, iframe, svg').forEach(el => el.remove());
 
-        const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TR', 'BLOCKQUOTE', 'SECTION', 'ARTICLE']);
+        const BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TR', 'BLOCKQUOTE', 'SECTION', 'ARTICLE']);
+        const LIST_TAGS = new Set(['UL', 'OL']);
 
-        function nodeToStructuredText(node) {
+        function isBoldElement(el) {
+          const tag = el.tagName.toUpperCase();
+          if (tag === 'STRONG' || tag === 'B') return true;
+          const fw = (el.style?.fontWeight || '').trim().toLowerCase();
+          if (fw === 'bold' || fw === 'bolder') return true;
+          const num = parseInt(fw, 10);
+          return !Number.isNaN(num) && num >= 600;
+        }
+
+        function wrapBoldSegments(text) {
+          return text
+            .split('\n')
+            .map(part => {
+              const m = part.match(/^(\s*)([\s\S]*?)(\s*)$/);
+              if (!m || !m[2]) return part;
+              return `${m[1]}**${m[2]}**${m[3]}`;
+            })
+            .join('\n');
+        }
+
+        function nodeToStructuredText(node, listDepth = 0, inBold = false) {
           if (node.nodeType === Node.TEXT_NODE) {
             return node.textContent.replace(/\s+/g, ' ');
           }
@@ -935,17 +956,54 @@
           const tag = node.tagName.toUpperCase();
           if (tag === 'BR') return '\n';
 
-          if (tag === 'A') {
-            const href = (node.getAttribute('href') || '').trim();
-            const label = node.textContent.replace(/\s+/g, ' ').trim();
-            if (href && /^https?:\/\//i.test(href) && label) {
-              return `[${label}](${href})`;
-            }
-            return label;
+          if (LIST_TAGS.has(tag)) {
+            let listOut = '';
+            node.childNodes.forEach(child => {
+              listOut += nodeToStructuredText(child, listDepth + 1, inBold);
+            });
+            return `\n${listOut}\n`;
           }
 
+          if (tag === 'LI') {
+            const indent = '  '.repeat(Math.max(0, listDepth - 1));
+            let inlineText = '';
+            let nestedLists = '';
+            node.childNodes.forEach(child => {
+              if (child.nodeType === Node.ELEMENT_NODE && LIST_TAGS.has(child.tagName.toUpperCase())) {
+                nestedLists += nodeToStructuredText(child, listDepth, inBold);
+              } else {
+                inlineText += nodeToStructuredText(child, listDepth, inBold);
+              }
+            });
+            const cleaned = inlineText.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n+/g, ' ').trim();
+            const selfLine = cleaned ? `\n${indent}• ${cleaned}\n` : '';
+            return `${selfLine}${nestedLists}`;
+          }
+
+          if (tag === 'A') {
+            const href = (node.getAttribute('href') || '').trim();
+            let inner = '';
+            node.childNodes.forEach(child => {
+              inner += nodeToStructuredText(child, listDepth, inBold);
+            });
+            const label = inner.replace(/\s+/g, ' ').trim();
+            const boldNow = !inBold && isBoldElement(node);
+            if (href && /^https?:\/\//i.test(href) && label) {
+              const linkMd = `[${label}](${href})`;
+              return boldNow ? `**${linkMd}**` : linkMd;
+            }
+            return boldNow && label ? `**${label}**` : label;
+          }
+
+          const boldNow = !inBold && isBoldElement(node);
           let inner = '';
-          node.childNodes.forEach(child => { inner += nodeToStructuredText(child); });
+          node.childNodes.forEach(child => {
+            inner += nodeToStructuredText(child, listDepth, inBold || boldNow);
+          });
+
+          if (boldNow && inner.trim()) {
+            inner = wrapBoldSegments(inner);
+          }
 
           if (BLOCK_TAGS.has(tag)) {
             const cleaned = inner.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim();
@@ -956,8 +1014,16 @@
 
         const converted = nodeToStructuredText(doc.body)
           .replace(/\u00a0/g, ' ')
-          .replace(/[ \t]{2,}/g, ' ')
-          .replace(/\n{2,}/g, '\n')
+          .split('\n')
+          .map(line => {
+            const leadMatch = line.match(/^(\s*)/);
+            const isBullet = /^\s*•\s+/.test(line);
+            const rest = line.trim().replace(/[ \t]{2,}/g, ' ');
+            if (!rest) return '';
+            return isBullet ? `${leadMatch[1]}${rest}` : rest;
+          })
+          .filter(Boolean)
+          .join('\n')
           .trim();
 
         if (converted.length > 0) {
@@ -969,7 +1035,7 @@
           textareaPaste.value = before + converted + after;
           textareaPaste.selectionStart = textareaPaste.selectionEnd = start + converted.length;
           updatePasteStats();
-          showToast('Pasted with links & line breaks preserved');
+          showToast('Pasted with bullets, bold & links preserved');
         }
       } catch {
         // Fallback to native paste silently
