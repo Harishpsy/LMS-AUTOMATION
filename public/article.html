@@ -1039,6 +1039,29 @@
           return tag === 'STRONG' || tag === 'B';
         }
 
+        function isBlueColor(colorStr) {
+          if (!colorStr) return false;
+          const c = colorStr.trim().toLowerCase();
+          if (c === 'blue' || c === '#00f') return true;
+          const rgb = c.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+          if (rgb) {
+            const [, r, g, b] = rgb.map(Number);
+            return b >= 140 && b > r + 40 && b > g + 20;
+          }
+          const hex6 = c.match(/^#([0-9a-f]{6})$/);
+          if (hex6) {
+            const n = parseInt(hex6[1], 16);
+            const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+            return b >= 140 && b > r + 40 && b > g + 20;
+          }
+          return false;
+        }
+
+        function hasBoldDescendant(el) {
+          if (isBoldElement(el)) return true;
+          return Array.from(el.querySelectorAll('b, strong, [style*="font-weight"]')).some(isBoldElement);
+        }
+
         function wrapBoldSegments(text) {
           return text
             .split('\n')
@@ -1099,13 +1122,34 @@
           }
 
           const boldNow = !inBold && isBoldElement(node);
+          const isBlueHeadlineSpan = listDepth === 0
+            && tag !== 'A'
+            && !node.closest('a')
+            && !node.querySelector('a')
+            && isBlueColor(node.style?.color || node.getAttribute('color'))
+            && (inBold || hasBoldDescendant(node));
+
           let inner = '';
           node.childNodes.forEach(child => {
             inner += nodeToStructuredText(child, listDepth, inBold || boldNow);
           });
 
+          if (isBlueHeadlineSpan) {
+            const plainInner = inner.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+            if (plainInner.length >= 15 && !/[.:]$/.test(plainInner)) {
+              return `\n## ${plainInner}\n`;
+            }
+          }
+
           if (boldNow && inner.trim()) {
             inner = wrapBoldSegments(inner);
+          }
+
+          if (/^H[1-4]$/.test(tag) && listDepth === 0) {
+            const plainHeading = inner.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+            if (plainHeading.length >= 15 && !/[.:]$/.test(plainHeading)) {
+              return `\n## ${plainHeading}\n`;
+            }
           }
 
           if (BLOCK_TAGS.has(tag)) {

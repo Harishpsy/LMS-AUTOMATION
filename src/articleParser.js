@@ -843,6 +843,27 @@ function parseArticleText(rawText, options = {}) {
       continue;
     }
 
+    // 2b. Explicit Markdown heading ("## Headline") preserved from rich-HTML paste (blue bold / H1-H4)
+    const mdHeadingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (mdHeadingMatch) {
+      const headingText = stripBoldMarkers(mdHeadingMatch[1]).trim();
+      const catFromHeading = matchCategoryLine(headingText);
+      if (catFromHeading) {
+        flushArticle();
+        currentCat = catFromHeading;
+        continue;
+      }
+      if (headingText && !/[.:]$/.test(headingText)) {
+        flushArticle();
+        currentArticle = {
+          category: currentCat,
+          title: headingText,
+          bodyLines: []
+        };
+        continue;
+      }
+    }
+
     // 3. Merged "Headline + First Sentence" line?
     const merged = splitMergedHeadline(line);
     if (merged) {
@@ -858,12 +879,17 @@ function parseArticleText(rawText, options = {}) {
     // 4. Standalone headline line (no active article, OR short title line between two paragraphs)
     if (isLikelyStandaloneHeadline(line)) {
       const nextLine = lines[i + 1] || '';
-      const nextLooksLikeBody = nextLine.length > 60 && !matchCategoryLine(nextLine);
-      const prevBodyEndedSentence = currentArticle
-        && currentArticle.bodyLines.length > 0
-        && /[.!?)।॥\]]$/.test(stripBoldMarkers(currentArticle.bodyLines[currentArticle.bodyLines.length - 1]).trim());
+      const isFullyBoldHeadline = /^\*\*[^*]+\*\*$/.test(line.trim());
+      const nextLooksLikeBody = Boolean(nextLine)
+        && !matchCategoryLine(nextLine)
+        && (nextLine.length > 60 || (isFullyBoldHeadline && (Boolean(matchBulletLine(nextLine)) || /[.!?)।॥\]]$/.test(stripBoldMarkers(nextLine).trim()))));
+      const prevLine = currentArticle && currentArticle.bodyLines.length > 0
+        ? stripBoldMarkers(currentArticle.bodyLines[currentArticle.bodyLines.length - 1]).trim()
+        : '';
+      const prevEndedCleanly = /[.!?)।॥\]]$/.test(prevLine)
+        || (prevLine.length >= 40 && !/[,:;(\-–—]$/.test(prevLine));
 
-      if (!currentArticle || (prevBodyEndedSentence && nextLooksLikeBody)) {
+      if (!currentArticle || (nextLooksLikeBody && (isFullyBoldHeadline || prevEndedCleanly))) {
         flushArticle();
         currentArticle = {
           category: currentCat,
