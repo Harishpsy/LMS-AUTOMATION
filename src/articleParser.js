@@ -620,14 +620,36 @@ const INLINE_LABEL_RE = /^([A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanag
 
 function isLikelyStandaloneHeadline(line) {
   if (matchBulletLine(line)) return false;
-  const plain = stripBoldMarkers(line).trim();
+  const trimmed = String(line).trim();
+  const plain = stripBoldMarkers(trimmed).trim();
   if (plain.length < 18 || plain.length > 220) return false;
   if (/[.?!:।॥]$/.test(plain)) return false;
-  // Never treat "Label: description" body lines as headlines (English, Hindi, or mixed)
-  if (INLINE_LABEL_RE.test(plain)) return false;
   if (matchCategoryLine(plain)) return false;
   if (/^\*{3,}$/.test(plain)) return false;
   if (/^Current Affairs Today\b/i.test(plain)) return false;
+
+  // Inline body labels like "**Label:** description" (only label bolded) are never headlines
+  if (/^\*\*[^*]+:\*\*\s+\S/.test(trimmed)) return false;
+
+  // Explicit body-subheading prefixes are never headlines
+  if (/^(?:About|Key|Highlights|Background|Objective|Note|Exam\s+Hints)\b[^:]{0,60}:/i.test(plain)) {
+    return false;
+  }
+
+  // Allow colon-containing headlines ("Topic 2026: Summary") while still rejecting short "Label: value" body lines
+  const colonMatch = plain.match(INLINE_LABEL_RE);
+  if (colonMatch) {
+    const isFullyBolded = /^\*\*[^*]+\*\*$/.test(trimmed);
+    if (!isFullyBolded) {
+      const prefixWords = colonMatch[1].replace(/:$/, '').trim().split(/\s+/).filter(Boolean);
+      const restWords = colonMatch[2].trim().split(/\s+/).filter(Boolean);
+      const hasYearOrLongPrefix = prefixWords.length >= 3 || /\b20\d{2}\b/.test(colonMatch[1]);
+      if (!hasYearOrLongPrefix || restWords.length < 4) {
+        return false;
+      }
+    }
+  }
+
   return true;
 }
 
