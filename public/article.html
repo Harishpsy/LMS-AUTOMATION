@@ -1136,7 +1136,10 @@
 
           if (isBlueHeadlineSpan) {
             const plainInner = inner.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
-            if (plainInner.length >= 15 && !/[.:]$/.test(plainInner)) {
+            const blockParent = node.closest('p, div, h1, h2, h3, h4, h5, h6, li, td, th, blockquote');
+            const parentPlain = blockParent ? blockParent.textContent.replace(/\s+/g, ' ').trim() : '';
+            const isWholeBlock = !blockParent || parentPlain === plainInner;
+            if (isWholeBlock && plainInner.length >= 15 && !/[.:]$/.test(plainInner)) {
               return `\n## ${plainInner}\n`;
             }
           }
@@ -1145,7 +1148,7 @@
             inner = wrapBoldSegments(inner);
           }
 
-          if (/^H[1-4]$/.test(tag) && listDepth === 0) {
+          if (/^H[1-2]$/.test(tag) && listDepth === 0) {
             const plainHeading = inner.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
             if (plainHeading.length >= 15 && !/[.:]$/.test(plainHeading)) {
               return `\n## ${plainHeading}\n`;

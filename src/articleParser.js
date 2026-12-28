@@ -612,6 +612,46 @@ function splitMergedHeadline(line) {
   return null;
 }
 
+const SUBHEADING_STOPWORDS = new Set([
+  'a', 'an', 'the', 'to', 'of', 'in', 'on', 'at', 'by', 'for', 'with', 'from',
+  'and', 'or', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'its', 'it',
+  'this', 'that', 'under', 'over', 'into', 'after', 'before', 'up', 'also',
+  'rs', 'usd', 'inr', 'eur', 'gbp'
+]);
+
+function getTitleTokens(text) {
+  return stripBoldMarkers(text)
+    .toLowerCase()
+    .replace(/[’'"(),;:!?–—\-/.]/g, ' ')
+    .split(/\s+/)
+    .filter(t => t.length >= 2 && !SUBHEADING_STOPWORDS.has(t));
+}
+
+function isSubheadingOfActiveArticle(candidateLine, activeArticle) {
+  if (!activeArticle || !activeArticle.title || !activeArticle.bodyLines.length) {
+    return false;
+  }
+  const candPlain = stripBoldMarkers(candidateLine).trim();
+  const activePlain = stripBoldMarkers(activeArticle.title).trim();
+  if (!candPlain || candPlain.toLowerCase() === activePlain.toLowerCase()) {
+    return false;
+  }
+  if (candPlain.length > Math.max(95, activePlain.length)) {
+    return false;
+  }
+  const candTokens = new Set(getTitleTokens(candPlain));
+  const activeTokens = new Set(getTitleTokens(activePlain));
+  if (candTokens.size < 2 || activeTokens.size < 3) {
+    return false;
+  }
+  let shared = 0;
+  for (const tok of candTokens) {
+    if (activeTokens.has(tok)) shared++;
+  }
+  const ratio = shared / candTokens.size;
+  return (shared >= 3 && ratio >= 0.45) || (shared >= 2 && ratio >= 0.65);
+}
+
 /**
  * Determine if a standalone short line looks like a news headline (when body follows on next line)
  */
@@ -768,6 +808,83 @@ function formatBodyLinesToHtml(expandedLines) {
 }
 
 /**
+ * Normalize text for reliable headline matching (ignores bold markers, markdown hashes, quotes, dashes, case).
+ */
+function normalizeHeadlineKey(text) {
+  return stripBoldMarkers(String(text || ''))
+    .replace(/^#{1,4}\s+/, '')
+    .toLowerCase()
+    .replace(/[’‘'“”"`]/g, '')
+    .replace(/[–—\-]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Extract authoritative summary-table headlines from the pasted footer (after ******* or "Current Affairs Today").
+ * Returns { bodyText, tableHeadlines }.
+ */
+function extractFooterSummaryTable(rawNormalized) {
+  let splitIdx = -1;
+  const starMatch = rawNormalized.match(/(?:^|\n)[ \t]*\*{3,}[ \t]*(?:\n|$)/);
+  if (starMatch && typeof starMatch.index === 'number') {
+    splitIdx = starMatch.index;
+  } else {
+    const caMatch = rawNormalized.match(/(?:^|\n)[ \t]*(?:\*\*)?Current Affairs Today\b[^\n]*/i);
+    if (caMatch && typeof caMatch.index === 'number') {
+      splitIdx = caMatch.index;
+    }
+  }
+
+  if (splitIdx === -1) {
+    return { bodyText: rawNormalized.trim(), tableHeadlines: [] };
+  }
+
+  const bodyText = rawNormalized.slice(0, splitIdx).trim();
+  const footerText = rawNormalized.slice(splitIdx);
+  const footerLines = footerText.split('\n').map(l => l.trim()).filter(Boolean);
+  const tableHeadlines = [];
+  let insideTable = false;
+
+  for (const rawLine of footerLines) {
+    const plain = stripBoldMarkers(rawLine).replace(/^#{1,4}\s+/, '').trim();
+    if (!plain || /^\*{3,}$/.test(plain) || /^Current Affairs Today\b/i.test(plain)) continue;
+    if (/^(?:Aspirant\s*:|Affairscloud\s*:|Example\s*:|Candidates appearing for|Click here for)/i.test(plain)) {
+      break;
+    }
+    if (/^Current Affairs\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/i.test(plain)) {
+      insideTable = true;
+      continue;
+    }
+    if (insideTable && plain.length >= 15 && plain.length <= 260 && !matchCategoryLine(plain)) {
+      tableHeadlines.push(plain);
+    }
+  }
+
+  return { bodyText, tableHeadlines };
+}
+
+/**
+ * Match a candidate body line against the authoritative footer summary table headlines.
+ */
+function matchAuthoritativeHeadline(line, authEntries, matchedSet) {
+  const lineKey = normalizeHeadlineKey(line);
+  if (lineKey.length < 15) return null;
+
+  for (let idx = 0; idx < authEntries.length; idx++) {
+    if (matchedSet.has(idx)) continue;
+    const { raw, key } = authEntries[idx];
+    if (lineKey === key) return { idx, raw, isMerged: false };
+    if (lineKey.startsWith(key + ' ')) return { idx, raw, isMerged: true };
+    if (key.length >= 35 && lineKey.length >= 35 && Math.abs(lineKey.length - key.length) <= 12) {
+      if (lineKey.slice(0, 35) === key.slice(0, 35)) return { idx, raw, isMerged: false };
+    }
+  }
+  return null;
+}
+
+/**
  * Parse raw pasted Current Affairs text into the exact LMS HTML template format.
  * @param {string} rawText - Pasted plain text (supports markdown [text](url) links, **bold**, and bullet lines)
  * @param {object} options - Optional { title, dateText }
@@ -777,10 +894,10 @@ function parseArticleText(rawText, options = {}) {
     throw new Error('Please paste article content before formatting.');
   }
 
-  // Normalize line endings and strip footer trailer ONLY when "*******" is on its own standalone line
-  let normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-  normalized = normalized.replace(/(?:^|\n)[ \t]*\*{3,}[ \t]*(?:\n|$)[\s\S]*$/, '').trim();
-  normalized = normalized.replace(/\n?\s*Current Affairs Today\s*\(AffairsCloud Today\)\s*$/i, '').trim();
+  // Normalize line endings and extract any authoritative summary table from the footer BEFORE stripping it
+  const rawNormalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  const { bodyText, tableHeadlines } = extractFooterSummaryTable(rawNormalized);
+  let normalized = bodyText.replace(/\n?\s*Current Affairs Today\s*\(AffairsCloud Today\)\s*$/i, '').trim();
 
   // Extract date metadata
   const now = new Date();
@@ -800,6 +917,10 @@ function parseArticleText(rawText, options = {}) {
   // Split into non-empty lines while preserving leading indentation on bullet items
   const rawLines = normalized.split('\n').filter(l => l.trim());
   const lines = rawLines.map(l => (matchBulletLine(l) ? l.replace(/\s+$/, '') : l.trim()));
+  const hasExplicitHeadings = lines.filter(l => /^#{1,4}\s+\S/.test(l)).length >= 2;
+  const authEntries = tableHeadlines.map(raw => ({ raw, key: normalizeHeadlineKey(raw) })).filter(e => e.key.length >= 15);
+  const matchedAuth = new Set();
+  const hasAuthoritativeTable = authEntries.length >= 2;
 
   const cardArticles = [];
   const headlines = [];
@@ -843,7 +964,34 @@ function parseArticleText(rawText, options = {}) {
       continue;
     }
 
-    // 2b. Explicit Markdown heading ("## Headline") preserved from rich-HTML paste (blue bold / H1-H4)
+    // 2a. Authoritative summary-table mode: ONLY lines matching the source table can start a new card.
+    // This guarantees subheadings inside an article NEVER split into duplicate/fake summary rows.
+    if (hasAuthoritativeTable) {
+      const authMatch = matchAuthoritativeHeadline(line, authEntries, matchedAuth);
+      if (authMatch) {
+        matchedAuth.add(authMatch.idx);
+        flushArticle();
+        const plainLine = stripBoldMarkers(line).replace(/^#{1,4}\s+/, '').trim();
+        const rest = authMatch.isMerged && plainLine.length > authMatch.raw.length
+          ? plainLine.slice(authMatch.raw.length).trim()
+          : '';
+        currentArticle = {
+          category: currentCat,
+          title: authMatch.raw,
+          bodyLines: rest ? [rest] : []
+        };
+        continue;
+      }
+
+      if (currentArticle) {
+        // Keep any accidental "## " subheading as bold text inside the current article body
+        const mdSub = line.match(/^#{1,4}\s+(.+)$/);
+        currentArticle.bodyLines.push(mdSub ? `**${stripBoldMarkers(mdSub[1]).trim()}**` : line);
+        continue;
+      }
+    }
+
+    // 2b. Explicit Markdown heading ("## Headline") preserved from rich-HTML paste (blue bold / H1-H2)
     const mdHeadingMatch = line.match(/^#{1,4}\s+(.+)$/);
     if (mdHeadingMatch) {
       const headingText = stripBoldMarkers(mdHeadingMatch[1]).trim();
@@ -854,6 +1002,10 @@ function parseArticleText(rawText, options = {}) {
         continue;
       }
       if (headingText && !/[.:]$/.test(headingText)) {
+        if (currentArticle && isSubheadingOfActiveArticle(headingText, currentArticle)) {
+          currentArticle.bodyLines.push(`**${headingText}**`);
+          continue;
+        }
         flushArticle();
         currentArticle = {
           category: currentCat,
@@ -878,6 +1030,10 @@ function parseArticleText(rawText, options = {}) {
 
     // 4. Standalone headline line (no active article, OR short title line between two paragraphs)
     if (isLikelyStandaloneHeadline(line)) {
+      if (currentArticle && (hasExplicitHeadings || isSubheadingOfActiveArticle(line, currentArticle))) {
+        currentArticle.bodyLines.push(line);
+        continue;
+      }
       const nextLine = lines[i + 1] || '';
       const isFullyBoldHeadline = /^\*\*[^*]+\*\*$/.test(line.trim());
       const nextLooksLikeBody = Boolean(nextLine)
