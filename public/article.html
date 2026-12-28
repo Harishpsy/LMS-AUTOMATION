@@ -1090,7 +1090,10 @@
             return `\n${listOut}\n`;
           }
 
-          if (tag === 'LI') {
+          const isListItem = tag === 'LI'
+            || (node.style?.display || '').trim().toLowerCase() === 'list-item'
+            || (node.getAttribute('role') || '').trim().toLowerCase() === 'listitem';
+          if (isListItem) {
             const indent = '  '.repeat(Math.max(0, listDepth - 1));
             let inlineText = '';
             let nestedLists = '';
@@ -1156,6 +1159,30 @@
           }
 
           if (BLOCK_TAGS.has(tag)) {
+            const isMsoList = (tag === 'P' || tag === 'DIV') && (
+              /\bMsoListParagraph/i.test(String(node.className || ''))
+              || /mso-list\s*:\s*l\d+/i.test(node.getAttribute('style') || '')
+            );
+            if (isMsoList) {
+              const clone = node.cloneNode(true);
+              let indentLevel = 0;
+              const styleAttr = node.getAttribute('style') || '';
+              const lvlMatch = styleAttr.match(/level(\d+)/i);
+              if (lvlMatch) indentLevel = Math.max(0, parseInt(lvlMatch[1], 10) - 1);
+              clone.querySelectorAll('[style*="mso-list:Ignore"], [style*="mso-list: Ignore"]').forEach(el => el.remove());
+              let listInner = '';
+              clone.childNodes.forEach(child => {
+                listInner += nodeToStructuredText(child, listDepth, inBold || boldNow);
+              });
+              const cleanedItem = listInner
+                .replace(/^[•●○▪▫◦‣⁃∙·■□▸\uf0b7\uf0a7\uf0d8]\s*/, '')
+                .replace(/[ \t]+\n/g, '\n')
+                .replace(/\n[ \t]+/g, '\n')
+                .replace(/\n+/g, ' ')
+                .trim();
+              const indent = '  '.repeat(indentLevel);
+              return cleanedItem ? `\n${indent}• ${cleanedItem}\n` : '';
+            }
             const cleaned = inner.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim();
             return cleaned ? `\n${cleaned}\n` : '';
           }
@@ -1188,8 +1215,8 @@
           updatePasteStats();
           showToast('Pasted with bullets, bold & links preserved');
         }
-      } catch {
-        // Fallback to native paste silently
+      } catch (err) {
+        console.error('[article.html] Rich HTML paste failed, falling back to plain text:', err);
       }
     });
 

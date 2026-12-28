@@ -509,15 +509,33 @@ function stripBoldMarkers(str) {
 }
 
 /**
- * Detect whether a line is a bullet item (e.g. "• text", "- text", "* text").
+ * Detect whether a line is a bullet item (e.g. "• text", "· text", "- text", "* text", Word Symbol bullets, "**• text**").
  * Returns { level, text } or null.
  */
 function matchBulletLine(rawLine) {
-  const m = String(rawLine).match(/^([ \t]*)(?:[•●▪◦‣]|-|\*)\s+(.+)$/);
-  if (!m) return null;
-  const leadingSpaces = m[1].replace(/\t/g, '  ').length;
+  const s = String(rawLine);
+  // Handle unambiguous bullet glyphs (with or without space after, and optional leading ** bold wrapper)
+  const glyphMatch = s.match(/^([ \t]*)(?:\*\*)?[•●○▪▫◦‣⁃∙·■□▸\uf0b7\uf0a7\uf0d8]\s*(.+)$/);
+  if (glyphMatch) {
+    const leadingSpaces = glyphMatch[1].replace(/\t/g, '  ').length;
+    const level = Math.floor(leadingSpaces / 2);
+    const hasLeadingBold = /^[ \t]*\*\*/.test(s);
+    let text = glyphMatch[2].trim();
+    if (hasLeadingBold && text.startsWith('**')) {
+      text = text.slice(2).trim();
+    } else if (hasLeadingBold && !text.startsWith('**')) {
+      // Preserve opening bold marker if it wrapped both the bullet and following text
+      text = `**${text}`;
+    }
+    return text ? { level, text } : null;
+  }
+
+  // Handle ASCII/dash bullet markers only when followed by whitespace (avoids "**bold**" or hyphenated text)
+  const dashMatch = s.match(/^([ \t]*)(?:-|\*|–|—)\s+(.+)$/);
+  if (!dashMatch) return null;
+  const leadingSpaces = dashMatch[1].replace(/\t/g, '  ').length;
   const level = Math.floor(leadingSpaces / 2);
-  return { level, text: m[2].trim() };
+  return { level, text: dashMatch[2].trim() };
 }
 
 /**
@@ -655,7 +673,7 @@ function isSubheadingOfActiveArticle(candidateLine, activeArticle) {
 /**
  * Determine if a standalone short line looks like a news headline (when body follows on next line)
  */
-const HEADING_LABEL_RE = /^(?:[A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanagari}\p{M} &/(),’'–—-]{1,75}):$/u;
+const HEADING_LABEL_RE = /^(?!.*\.\s)(?:[A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanagari}\p{M}. &/(),’'–—-]{1,75}):$/u;
 const INLINE_LABEL_RE = /^([A-Z\p{Script=Devanagari}][A-Za-z0-9\p{Script=Devanagari}\p{M} &/(),’'–—-]{1,65}:)\s+(.+)$/u;
 
 function isLikelyStandaloneHeadline(line) {
@@ -755,12 +773,12 @@ function formatBodyLine(line) {
     return `<p><span style="color:rgb(51,153,102);"><b style="box-sizing:border-box;"><span style="box-sizing:border-box;"><strong>${escapeHtml(label)}</strong></span></b></span> ${formatInlineText(rest)}</p>`;
   }
 
-  // Generic inline sub-label line ("Label: description" / "BRO के बारे में: विवरण" / "पृष्ठभूमि: विवरण") -> indented bold label
+  // Generic inline sub-label line ("Label: description" / "BRO के बारे में: विवरण" / "पृष्ठभूमि: विवरण") -> flush-left bold label
   const subLabelMatch = plain.match(INLINE_LABEL_RE);
   if (subLabelMatch && !/^https?:/i.test(plain)) {
     const label = subLabelMatch[1].trim();
     const rest = extractBalancedRest(trimmed, label) ?? subLabelMatch[2].trim();
-    return `<p style="margin-left: 28px; margin-bottom: 14px; line-height: 1.6; font-family:Verdana, BlinkMacSystemFont, -apple-system, &quot;Segoe UI&quot;, Roboto, Oxygen, Ubuntu, Cantarell, &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, sans-serif; font-size:15px;"><strong>${escapeHtml(label)}</strong> ${formatInlineText(rest)}</p>`;
+    return `<p style="margin-bottom: 14px; line-height: 1.6; font-family:Verdana, BlinkMacSystemFont, -apple-system, &quot;Segoe UI&quot;, Roboto, Oxygen, Ubuntu, Cantarell, &quot;Open Sans&quot;, &quot;Helvetica Neue&quot;, sans-serif; font-size:15px;"><strong>${escapeHtml(label)}</strong> ${formatInlineText(rest)}</p>`;
   }
 
   return `<p>${formatInlineText(trimmed)}</p>`;
@@ -927,6 +945,7 @@ function parseArticleText(rawText, options = {}) {
   let currentCat = 'CURRENT AFFAIRS';
   let lastShownCat = '';
   let currentArticle = null;
+  const extractedPromoLinks = [];
 
   const flushArticle = () => {
     if (!currentArticle) return;
@@ -937,7 +956,9 @@ function parseArticleText(rawText, options = {}) {
     const contentHtml = formatBodyLinesToHtml(expandedLines);
     const showCategoryHeader = currentArticle.category !== lastShownCat;
     lastShownCat = currentArticle.category;
-    const cleanTitle = stripBoldMarkers(currentArticle.title).trim();
+    const cleanTitle = stripBoldMarkers(currentArticle.title)
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
+      .trim();
     cardArticles.push({
       category: currentArticle.category,
       showCategoryHeader,
@@ -962,6 +983,28 @@ function parseArticleText(rawText, options = {}) {
     // 2. Skip separator lines
     if (/^\*{3,}$/.test(line) || /^Current Affairs Today\b/i.test(line)) {
       continue;
+    }
+
+    // 2.1 Handle pasted intro boilerplate & promotional red links before the first article starts
+    if (!currentArticle && cardArticles.length === 0) {
+      const plainIntro = stripBoldMarkers(line).replace(/^#{1,4}\s+/, '').trim();
+      const mdLinkMatch = plainIntro.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+      const labelOnly = mdLinkMatch ? mdLinkMatch[1].trim() : plainIntro;
+      if (/^(?:We are Hiring|Click here for)\b/i.test(labelOnly)) {
+        let resolvedUrl = mdLinkMatch ? mdLinkMatch[2].trim() : null;
+        if (!resolvedUrl) {
+          if (/^We are Hiring\b/i.test(labelOnly)) {
+            resolvedUrl = 'https://bit.ly/AffairsCloudHiring';
+          } else if (/hindu.*vocab/i.test(labelOnly) && /telegram/i.test(labelOnly)) {
+            resolvedUrl = 'https://t.me/affairscloudhinduvocabs';
+          }
+        }
+        extractedPromoLinks.push({ label: labelOnly, url: resolvedUrl });
+        continue;
+      }
+      if (/^(?:We are here for you to provide|Our Current Affairs\b|Important Notice\s*:|We kindly request our aspirants)/i.test(labelOnly)) {
+        continue;
+      }
     }
 
     // 2a. Authoritative summary-table mode: ONLY lines matching the source table can start a new card.
@@ -1076,7 +1119,18 @@ function parseArticleText(rawText, options = {}) {
     throw new Error('Could not detect any articles in the pasted text. Please include category headings and news items.');
   }
 
-  const introHtml = getTemplateIntro(dateText, yearText, monthText);
+  const customPromoLinksHtml = extractedPromoLinks.length > 0
+    ? extractedPromoLinks.map(({ label, url }) => {
+        const inner = `<span style="color:#e74c3c;"><span style="font-size:16px;"><strong>${escapeHtml(label)}</strong></span></span>`;
+        if (url) {
+          const safeUrl = url.replace(/"/g, '&quot;');
+          return `<p style="text-align:center;margin:0 0 16px 0;">\n    <a target="_blank" rel="noopener noreferrer" href="${safeUrl}" style="color:#e74c3c;text-decoration:underline;">${inner}</a>\n</p>`;
+        }
+        return `<p style="text-align:center;margin:0 0 16px 0;">\n    ${inner}\n</p>`;
+      }).join('\n')
+    : null;
+
+  const introHtml = getTemplateIntro(dateText, yearText, monthText, customPromoLinksHtml);
   const formattedCardsHtml = cardArticles.map(buildArticleCard).join('\n');
   const summaryTableHtml = buildFormattedSummaryTable(docTitle, headlines);
   const footerHtml = getTemplateFooter(dateText, summaryTableHtml);
